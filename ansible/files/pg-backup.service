@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up the cluster to S3
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/local/bin/pg-backup

@@ -1,0 +1,50 @@
+# Rolling OS patch: replicas first, one at a time, the primary last after a planned switchover.
+#   ansible-playbook patch.yml
+# The database packages stay at their pinned versions. Only the operating system is updated.
+- name: Find the roles
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Put it in a group for its role
+      ansible.builtin.group_by:
+        key: "patch_{{ 'replica' if recovery.stdout == 't' else 'primary' }}"
+      changed_when: false
+
+- name: Patch one server at a time
+  hosts: patch_replica:patch_primary
+  order: inventory
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Move the primary role away first
+      ansible.builtin.shell: |
+        if [ "$(sudo -u postgres psql -XAtc 'SELECT pg_is_in_recovery()')" = f ]; then
+          /usr/local/bin/pctl switchover dbre-lab --leader {{ inventory_hostname }} --force
+          echo moved
+        fi
+      register: moved
+      changed_when: "'moved' in moved.stdout"
+    - name: Update the operating system
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest
+        exclude: postgresql16*,timescaledb*,patroni*,pgbackrest*,pgbouncer*,amazon-ssm-agent
+      register: updated
+    - name: Restart if anything was updated
+      ansible.builtin.reboot:
+        reboot_timeout: 300
+      when: updated is changed
+    - name: Wait until all three servers are in the cluster with no lag
+      ansible.builtin.shell: /usr/local/bin/pctl list -f json | python3 -c 'import json,sys; m=json.load(sys.stdin); sys.exit(not (len(m)==3 and sum(x["Role"]=="Leader" for x in m)==1 and all(x["State"]=="streaming" or x["Role"]=="Leader" for x in m)))'
+      register: healthy
+      until: healthy.rc == 0
+      retries: 24
+      delay: 5
+      changed_when: false

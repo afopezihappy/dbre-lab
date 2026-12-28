@@ -1,0 +1,4 @@
+PASS  subscription is running: t
+PASS  rows with the new value on the cluster: 3
+PASS  tables that are equal on both sides: 3
+RESULT: PASS

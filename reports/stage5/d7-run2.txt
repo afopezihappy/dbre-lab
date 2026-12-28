@@ -1,0 +1,74 @@
+PLAY [Drill table on both sides]
+TASK [On RDS, published]
+TASK [Copy the writer]
+changed: [ops1]
+PLAY [The same table on the cluster]
+TASK [Ask each server if it is a replica]
+TASK [Create it and subscribe]
+PLAY [Fail over while writing]
+TASK [Keep one name for this run]
+TASK [Start both writers]
+ok: [ops1] => (item=direct)
+ok: [ops1] => (item=proxy)
+TASK [Let them write for 20 seconds]
+TASK [Force the failover]
+changed: [ops1 -> localhost]
+TASK [Wait for the writers]
+FAILED - RETRYING: [ops1]: Wait for the writers (39 retries left).
+FAILED - RETRYING: [ops1]: Wait for the writers (38 retries left).
+FAILED - RETRYING: [ops1]: Wait for the writers (37 retries left).
+FAILED - RETRYING: [ops1]: Wait for the writers (36 retries left).
+FAILED - RETRYING: [ops1]: Wait for the writers (35 retries left).
+FAILED - RETRYING: [ops1]: Wait for the writers (34 retries left).
+FAILED - RETRYING: [ops1]: Wait for the writers (33 retries left).
+changed: [ops1] => (item=direct)
+FAILED - RETRYING: [ops1]: Wait for the writers (39 retries left).
+changed: [ops1] => (item=proxy)
+TASK [Result]
+ok: [ops1] => (item=direct) => {
+    "msg": [
+        "05:40:47.832 first error of this kind: SSL SYSCALL error: Connection timed out",
+        "05:40:51.038 first error of this kind: -lab-app.XXXX.us-east-1.rds.amazonaws.com\" (10.80.10.107), port 5432 failed: timeout expired",
+        "05:40:54.447 first error of this kind: \tIs the server running on that host and accepting TCP/IP connections?",
+        "05:41:03.018 first error of this kind: DETAIL:  Hot standby mode is disabled.",
+        "05:41:06.269 first error of this kind: -lab-app.XXXX.us-east-1.rds.amazonaws.com\" (10.80.12.240), port 5432 failed: timeout expired",
+        "direct: attempts=306 confirmed=256 failed=50",
+        "direct: longest gap without a confirmed write: 30.9 s (05:40:44.447 to 05:41:15.343)",
+        "direct: confirmed but missing on RDS: 0"
+    ]
+}
+ok: [ops1] => (item=proxy) => {
+    "msg": [
+        "05:40:55.135 first error of this kind: SSL connection has been closed unexpectedly",
+        "proxy: attempts=296 confirmed=295 failed=1",
+        "proxy: longest gap without a confirmed write: 30.7 s (05:40:44.473 to 05:41:15.219)",
+        "proxy: confirmed but missing on RDS: 0"
+    ]
+}
+TASK [Rows on RDS]
+TASK [What RDS says happened]
+ok: [ops1 -> localhost]
+TASK [Events]
+ok: [ops1] => {
+    "events.stdout_lines": [
+        "2026-12-26T05:35:40.784000+00:00\tMulti-AZ instance failover started. ",
+        "2026-12-26T05:35:59.818000+00:00\tDB instance restarted",
+        "2026-12-26T05:36:10.383000+00:00\tMulti-AZ instance failover completed",
+        "2026-12-26T05:36:10.383000+00:00\tThe user requested a failover of the DB instance.",
+        "2026-12-26T05:40:45.649000+00:00\tMulti-AZ instance failover started. ",
+        "2026-12-26T05:41:06.936000+00:00\tDB instance restarted",
+        "2026-12-26T05:41:40.504000+00:00\tThe user requested a failover of the DB instance.",
+        "2026-12-26T05:41:40.504000+00:00\tMulti-AZ instance failover completed"
+    ]
+}
+PLAY [Did every row reach the cluster]
+TASK [Rows on the cluster]
+TASK [Compare]
+ok: [pg3] => {
+    "msg": "RDS 1355|fcdac2e33273877feabd1be1aec31b43 | cluster 1355|fcdac2e33273877feabd1be1aec31b43 | PASS"
+}
+PLAY RECAP
+ops1                       : ok=11   changed=3    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg1                        : ok=1    changed=0    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0   
+pg3                        : ok=4    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   

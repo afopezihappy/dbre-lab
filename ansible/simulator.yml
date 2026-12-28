@@ -1,0 +1,81 @@
+# Runs the simulator on etcd3 through PgBouncer.
+#   ansible-playbook simulator.yml -e "run='backfill --days 21'"
+#   ansible-playbook simulator.yml -e "run='replay --seconds 120'" -e '{"power_off":["pg1"]}'
+#   ansible-playbook simulator.yml -e run=verify
+# power_off cuts the power of those servers 30 seconds after the simulator starts.
+- name: One-time password for this run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Create it in memory
+      ansible.builtin.set_fact:
+        sim_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+      no_log: true
+
+- name: Find the primary
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+      failed_when: false # a server that is down must not stop the others
+    - name: Set it
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1
+        stdin: "ALTER ROLE simulator PASSWORD '{{ hostvars.localhost.sim_password }}';"
+      when: recovery.stdout == 'f'
+      changed_when: false
+      no_log: true
+
+- name: Simulator
+  hosts: etcd3
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install the Python database driver
+      ansible.builtin.dnf:
+        name: python3-psycopg2
+    - name: Create its folder
+      ansible.builtin.file:
+        path: /usr/local/lib/simulator
+        state: directory
+        mode: "0755"
+    - name: Copy the simulator
+      ansible.builtin.copy:
+        src: "../simulator/{{ item }}"
+        dest: "/usr/local/lib/simulator/{{ item }}"
+        mode: "0644"
+      loop: [simulator.py, pvdaq_system10_2015-06.csv.gz]
+
+- name: Schedule the power cut
+  hosts: "{{ power_off | default([]) }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: In 30 seconds
+      ansible.builtin.command:
+        argv: [systemd-run, --on-active=30, /bin/sh, -c, echo o > /proc/sysrq-trigger]
+      changed_when: true
+
+- name: Run
+  hosts: etcd3
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the simulator
+      ansible.builtin.command: nice python3 /usr/local/lib/simulator/simulator.py {{ run }}
+      environment:
+        SIM_PASSWORD: "{{ hostvars.localhost.sim_password }}"
+      register: sim
+      changed_when: false
+      failed_when: false
+    - name: Result
+      ansible.builtin.debug:
+        msg: "{{ sim.stdout_lines + sim.stderr_lines }}"
+    - name: The simulator must succeed
+      ansible.builtin.assert:
+        that: sim.rc == 0
+        quiet: true

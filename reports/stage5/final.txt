@@ -1,0 +1,25 @@
+== drill-clean
+ops1                       : ok=1    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg1                        : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+pg3                        : ok=1    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+== schema
+pg1                        : ok=10   changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+pg2                        : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg3                        : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+== rds
+ops1                       : ok=18   changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+pg1                        : ok=6    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+pg2                        : ok=2    changed=0    unreachable=0    failed=0    skipped=6    rescued=0    ignored=0   
+pg3                        : ok=2    changed=0    unreachable=0    failed=0    skipped=6    rescued=0    ignored=0   
+15
+data.terraform_remote_state.foundations: Read complete after 1s
+No changes. Your infrastructure matches the configuration.
+pg1 | CHANGED | rc=0 >>
++ Cluster: dbre-lab (7723324113744707512) -+----+-------------+-----+------------+-----+
+| Member | Host | Role         | State     | TL | Receive LSN | Lag | Replay LSN | Lag |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+| pg1    | pg1  | Leader       | running   | 15 |             |     |            |     |
+| pg2    | pg2  | Sync Standby | streaming | 15 |  1/63078258 |   0 | 1/63078258 |   0 |
+| pg3    | pg3  | Replica      | streaming | 15 |  1/63078258 |   0 | 1/63078258 |   0 |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+

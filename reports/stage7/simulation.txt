@@ -1,0 +1,14 @@
+offline  sent twice | BEFORE: hours wrong  energy shown | REPAIRED hours wrong | AFTER hours wrong  energy shown | failed jobs
+   1 days         0% |                   0          0.0% |                    0 |                 0          0.0% | 0
+   2 days        10% |                   0          0.0% |                    0 |                 0          0.0% | 0
+   3 days         5% |                  10          0.0% |                    0 |                 0          0.0% | 0
+   4 days         0% |                 250        -4.83% |                    0 |                 0          0.0% | 0
+   5 days         0% |                 490        -9.85% |                    0 |                 0          0.0% | 0
+   5 days        10% |                 490        -9.85% |                    0 |                 0          0.0% | 0
+   5 days        50% |                 490        -9.85% |                    0 |                 0          0.0% | 0
+   7 days         5% |                 970       -19.98% |                    0 |                 0          0.0% | 0
+   8 days        10% |                1210       -24.88% |                    0 |                 0          0.0% | 0
+  10 days         5% |                1690       -35.08% |                    0 |                 0          0.0% | 0
+  12 days        20% |                2170       -44.69% |                    0 |                 0          0.0% | 0
+  14 days        10% |                2650       -54.42% |                    0 |                 0          0.0% | 0
+RESULT: PASS. 10 of 12 runs were wrong before the fix, 0 after it

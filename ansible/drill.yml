@@ -1,0 +1,94 @@
+# Runs one failure drill while a client writes through the load balancer.
+#   ansible-playbook drill.yml -e client=etcd1 -e event=power -e '{"victims":["pg3"]}'
+# event: power       cut the power of every victim, no clean shutdown
+#        stop_etcd   stop the etcd service on every victim
+#        lose_data   drill D6: kill the database and erase its data and WAL. Needs all three
+#                    servers as victims, delay=100 and rebuild.yml in another tab
+#        none        only write, for example while patch.yml runs in another tab
+#        switchover  planned move of the primary role, victims = the current primary
+# Add -e path=direct to connect to the three servers instead of the load balancer.
+# The client must not be a victim.
+- name: One-time password for this run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Create it in memory
+      ansible.builtin.set_fact:
+        drill_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+      no_log: true
+
+- name: Drill user and table, on whichever server is primary
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Create the user and table
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1
+        stdin: |
+          DO $$ BEGIN
+            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'drill') THEN CREATE ROLE drill LOGIN; END IF;
+          END $$;
+          ALTER ROLE drill PASSWORD '{{ hostvars.localhost.drill_password }}';
+          CREATE TABLE IF NOT EXISTS failover_drill (run text, n int, server text,
+            at timestamptz DEFAULT now(), PRIMARY KEY (run, n));
+          GRANT SELECT, INSERT ON failover_drill TO drill;
+      when: recovery.stdout == 'f'
+      changed_when: true
+      no_log: true
+
+- name: Client
+  hosts: "{{ client }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install the Python database driver
+      ansible.builtin.dnf:
+        name: python3-psycopg2
+    - name: Copy the writer
+      ansible.builtin.copy:
+        src: ../scripts/drill-writer.py
+        dest: /usr/local/bin/drill-writer.py
+        mode: "0755"
+
+- name: Schedule the event
+  hosts: "{{ victims }}"
+  become: true
+  gather_facts: false
+  vars:
+    actions:
+      power: echo o > /proc/sysrq-trigger
+      stop_etcd: systemctl stop etcd
+      none: "true"
+      lose_data: /usr/local/bin/lose-data
+      switchover: /usr/local/bin/pctl switchover dbre-lab --leader {{ inventory_hostname }} --force
+  tasks:
+    - name: Copy the data loss script
+      ansible.builtin.copy:
+        src: lose-data.sh
+        dest: /usr/local/bin/lose-data
+        mode: "0755"
+      when: event == 'lose_data'
+    - name: "Schedule {{ event }}"
+      ansible.builtin.command:
+        argv: [systemd-run, "--on-active={{ delay | default(20) }}", --timer-property=AccuracySec=100ms, /bin/sh, -c, "{{ actions[event] }}"]
+      changed_when: true
+
+- name: Write during the event
+  hosts: "{{ client }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the writer
+      ansible.builtin.command: python3 /usr/local/bin/drill-writer.py {{ (groups['db'] | sort | join(',')) if path | default('lb') == 'direct' else load_balancer }} {{ seconds | default(75) }}
+      environment:
+        DRILL_PASSWORD: "{{ hostvars.localhost.drill_password }}"
+      register: writer
+      changed_when: false
+    - name: Result
+      ansible.builtin.debug:
+        var: writer.stdout_lines

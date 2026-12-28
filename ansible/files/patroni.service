@@ -1,0 +1,27 @@
+[Unit]
+Description=Patroni, runs PostgreSQL
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/pgdata /pgwal
+
+[Service]
+Type=simple
+User=postgres
+Group=postgres
+RuntimeDirectory=patroni postgresql
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+# Loads the passwords from Secrets Manager into /run, which is memory and never disk.
+ExecStartPre=/usr/local/bin/patroni-load-secrets
+EnvironmentFile=-/run/patroni/secrets.env
+ExecStart=/usr/bin/patroni /etc/patroni/patroni.yml
+ExecReload=/bin/kill -HUP $MAINPID
+# Patroni stops PostgreSQL itself. systemd must not kill the database directly.
+KillMode=process
+TimeoutSec=60
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

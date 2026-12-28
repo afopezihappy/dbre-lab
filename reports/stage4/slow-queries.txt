@@ -1,0 +1,37 @@
+
+PLAY [Run a SQL file] **********************************************************
+
+TASK [Ask each server if it is a replica] **************************************
+ok: [pg3]
+ok: [pg2]
+ok: [pg1]
+
+TASK [Run sql/measure/slow-queries.sql] ****************************************
+skipping: [pg1]
+skipping: [pg2]
+ok: [pg3]
+
+TASK [Output] ******************************************************************
+skipping: [pg1]
+skipping: [pg2]
+ok: [pg3] => {
+    "msg": [
+        " counting_from_zero ",
+        "--------------------",
+        " t",
+        "",
+        " calls | avg_ms | total_ms | pct |                                           query                                            ",
+        "-------+--------+----------+-----+--------------------------------------------------------------------------------------------",
+        "     5 | 1113.3 |     5567 |  99 | SELECT time_bucket($1, r.ts) AS hour, d.site_id, sum(r.ac_power_w) FROM telemetry.readings",
+        "     1 |   33.8 |       34 |   1 | SELECT time_bucket($1, h.bucket) AS day, sum(h.samples) FROM telemetry.readings_1h h GROUP",
+        "     1 |    0.2 |        0 |   0 | SELECT pg_stat_statements_reset() IS NOT NULL AS counting_from_zero",
+        "     1 |    0.0 |        0 |   0 | SELECT count(*) FROM app.devices",
+        "exit code 0"
+    ]
+}
+
+PLAY RECAP *********************************************************************
+pg1                        : ok=1    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+pg3                        : ok=3    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+

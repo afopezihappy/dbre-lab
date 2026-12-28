@@ -1,0 +1,16 @@
+pg1 and etcd1 lose their power 20 seconds after the writes start
+    "writer.stdout_lines": [
+        "02:52:16.272 writing to 10.80.10.97",
+        "02:52:37.695 first error of this kind: could not make a writable connection to server \"pg3:5432\"",
+        "02:53:02.286 writing to 10.80.11.182",
+        "attempts=113 confirmed=102 failed=11",
+        "longest gap without a confirmed write: 26.8 s (02:52:35.466 to 02:53:02.286)",
+        "confirmed but missing afterwards: 0",
+        "stored but never confirmed: 0"
+PASS  servers in the cluster: 3
+PASS  primary: 1
+PASS  synchronous replica: 1
+PASS  etcd1: active
+PASS  etcd2: active
+PASS  etcd3: active
+RESULT: PASS

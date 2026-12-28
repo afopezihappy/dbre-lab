@@ -1,0 +1,13 @@
+changed: [pg3]
+06:20:35 round 19: unreserved 4641 MB kept -481 MB until the cap
+06:20:42 round 20: unreserved 4885 MB kept -725 MB until the capNOTICE:  relation "load" already exists, skipping
+now watching 06:20:43
+        "06:21:37 app_reference f unreserved",
+        "CHECKPOINT",
+        "06:21:39 app_reference f lost",
+06:21:42 alarm=ALARM OldestReplicationSlotLag=4.06GB TransactionLogsDiskUsage=4.06GB FreeStorageSpace=15.18GB
+06:22:32 alarm=ALARM OldestReplicationSlotLag=4.77GB TransactionLogsDiskUsage=4.81GB FreeStorageSpace=14.44GB
+06:23:21 alarm=ALARM OldestReplicationSlotLag=-0.00GB TransactionLogsDiskUsage=3.13GB FreeStorageSpace=16.06GB
+06:24:11 alarm=ALARM OldestReplicationSlotLag=-0.00GB TransactionLogsDiskUsage=3.13GB FreeStorageSpace=16.06GB
+06:25:00 alarm=ALARM OldestReplicationSlotLag=-0.00GB TransactionLogsDiskUsage=3.13GB FreeStorageSpace=16.06GB
+06:25:50 alarm=ALARM OldestReplicationSlotLag=-0.00GB TransactionLogsDiskUsage=3.13GB FreeStorageSpace=16.06GB

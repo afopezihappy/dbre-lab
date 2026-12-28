@@ -1,0 +1,26 @@
+PLAY [Subscription]
+TASK [Ask each server if it is a replica]
+TASK [A rebuild is only for a slot that is gone, so look at it first]
+ok: [pg3 -> ops1([INSTANCE_ID])]
+TASK [Stop if the slot is still usable, before anything is deleted]
+TASK [Otherwise let go of the working slot]
+changed: [pg3]
+TASK [Remove the old slot on RDS first, the new one has the same name]
+changed: [pg3 -> ops1([INSTANCE_ID])]
+TASK [Do it: rebuild]
+changed: [pg3]
+TASK [After a rebuild, wait until every table is copied]
+TASK [And check that no reference points at a missing row]
+TASK [Show it]
+ok: [pg3] => {
+    "check.stdout_lines": [
+        "devices 100",
+        "devices without site or model 0",
+        "outages without device 0",
+        "customers without site 0"
+    ]
+}
+PLAY RECAP
+pg1                        : ok=1    changed=0    unreachable=0    failed=0    skipped=8    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=8    rescued=0    ignored=0   
+pg3                        : ok=8    changed=3    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   

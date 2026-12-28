@@ -1,0 +1,73 @@
+# Rebuilds the cluster from the backup bucket when every database server has lost its data.
+#   ansible-playbook rebuild.yml
+# Stops if any server still has data. Run db.yml afterwards to return to the normal settings.
+- name: Check that there is nothing left to lose
+  hosts: db
+  become: true
+  gather_facts: false
+  any_errors_fatal: true # one server with data stops everything
+  tasks:
+    - name: Look for data files
+      ansible.builtin.command: find {{ pg_data }} {{ pg_wal }} -mindepth 1 -print -quit
+      register: files
+      changed_when: false
+    - name: Stop if a server still has data
+      ansible.builtin.assert:
+        that: files.stdout == ''
+        fail_msg: This server still has data. Nothing was changed.
+    - name: Make sure Patroni is stopped
+      ansible.builtin.systemd_service:
+        name: patroni
+        state: stopped
+
+- name: Restore the first server
+  hosts: db[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Remove the record of the lost cluster
+      ansible.builtin.command:
+        cmd: /usr/local/bin/pctl remove dbre-lab
+        stdin: "dbre-lab\nYes I am aware\n"
+      register: removed
+      until: removed.rc == 0
+      retries: 12
+      delay: 5
+      changed_when: true
+    - name: Tell Patroni to start from the backup
+      ansible.builtin.template:
+        src: patroni.yml.j2
+        dest: /etc/patroni/patroni.yml
+        group: postgres
+        mode: "0640"
+      vars:
+        rebuild_from_backup: true
+    - name: Start it
+      ansible.builtin.systemd_service:
+        name: patroni
+        state: started
+    - name: Wait until it accepts writes
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: state
+      until: state.stdout == 'f'
+      retries: 120
+      delay: 3
+      changed_when: false
+
+- name: Bring back the other servers
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Start Patroni
+      ansible.builtin.systemd_service:
+        name: patroni
+        state: started
+    - name: Wait until all three are in the cluster
+      ansible.builtin.shell: /usr/local/bin/pctl list -f json | python3 -c 'import json,sys; print(sum(m["State"] in ("running","streaming") for m in json.load(sys.stdin)))'
+      register: members
+      until: members.stdout == '3'
+      retries: 60
+      delay: 5
+      changed_when: false
+      run_once: true

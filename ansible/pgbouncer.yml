@@ -1,0 +1,68 @@
+# Adds the connection pooler to every database server. Run db.yml first.
+- name: Pooler user and lookup function, on whichever server is primary
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Create them
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -XAt -v ON_ERROR_STOP=1
+        stdin: |
+          SELECT to_regprocedure('pgbouncer.get_auth(text)') IS NULL AS missing \gset
+          \if :missing
+          BEGIN;
+          CREATE ROLE pgbouncer LOGIN;
+          CREATE SCHEMA pgbouncer AUTHORIZATION postgres;
+          CREATE FUNCTION pgbouncer.get_auth(wanted text) RETURNS TABLE (usename name, passwd text)
+            LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog
+            AS $f$ SELECT rolname, CASE WHEN rolvaliduntil < now() THEN NULL ELSE rolpassword END
+                   FROM pg_authid WHERE rolname = wanted AND rolcanlogin AND NOT rolsuper AND NOT rolreplication $f$;
+          REVOKE ALL ON FUNCTION pgbouncer.get_auth(text) FROM PUBLIC;
+          GRANT USAGE ON SCHEMA pgbouncer TO pgbouncer;
+          GRANT EXECUTE ON FUNCTION pgbouncer.get_auth(text) TO pgbouncer;
+          COMMIT;
+          \echo created
+          \endif
+      register: created
+      changed_when: "'created' in created.stdout"
+      when: recovery.stdout == 'f'
+
+- name: Pooler
+  hosts: db
+  become: true
+  tasks:
+    - name: Install PgBouncer
+      ansible.builtin.dnf:
+        name: "pgbouncer-{{ pgbouncer_version }}"
+    - name: Install its certificate
+      ansible.builtin.copy:
+        src: "{{ pki_src }}/{{ inventory_hostname }}.{{ item }}"
+        dest: "/etc/pgbouncer/server.{{ item }}"
+        owner: pgbouncer
+        group: pgbouncer
+        mode: "0600"
+      loop: [crt, key]
+      no_log: true
+      notify: Restart PgBouncer
+    - name: Write its settings
+      ansible.builtin.template:
+        src: pgbouncer.ini.j2
+        dest: /etc/pgbouncer/pgbouncer.ini
+        owner: pgbouncer
+        group: pgbouncer
+        mode: "0600"
+      notify: Restart PgBouncer
+    - name: Start PgBouncer
+      ansible.builtin.systemd_service:
+        name: pgbouncer
+        state: started
+        enabled: true
+  handlers:
+    - name: Restart PgBouncer
+      ansible.builtin.systemd_service:
+        name: pgbouncer
+        state: restarted

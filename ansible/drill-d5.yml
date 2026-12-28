@@ -1,0 +1,36 @@
+# Drill D5, restore a dropped table. The first replica does the work.
+#   ansible-playbook drill-d5.yml
+- name: Drill D5
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Group the servers by role
+      ansible.builtin.group_by:
+        key: "{{ 'now_primary' if recovery.stdout == 'f' else 'now_replica' }}"
+      changed_when: false
+
+- name: Restore on the first replica
+  hosts: now_replica[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Copy the drill
+      ansible.builtin.copy:
+        src: ../scripts/drill-restore-table.sh
+        dest: /usr/local/bin/drill-restore-table
+        mode: "0755"
+    - name: Drop the table and bring it back
+      ansible.builtin.command: sudo -u postgres /usr/local/bin/drill-restore-table {{ groups['now_primary'][0] }}
+      args:
+        chdir: /
+      register: d5
+      changed_when: true
+      failed_when: false
+    - name: Result
+      ansible.builtin.debug:
+        msg: "{{ d5.stdout_lines + d5.stderr_lines }}"

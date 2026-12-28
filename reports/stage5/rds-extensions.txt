@@ -1,0 +1,7 @@
+ops1 | CHANGED | rc=0 >>
+94
+0
+h3_postgis
+pg_cron
+pg_partman
+postgis

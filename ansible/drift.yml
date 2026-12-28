@@ -1,0 +1,30 @@
+# Compares the schema on a server with the files in this repository. Changes nothing.
+#   ansible-playbook drift.yml
+#   ansible-playbook drift.yml -e target=12        when newer files are not released yet
+- name: Schema drift
+  hosts: db[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the schema
+      ansible.builtin.script: ../pipeline/snapshot.sh
+      register: snapshot
+      changed_when: false
+    - name: Keep it on this computer
+      ansible.builtin.copy:
+        content: "{{ snapshot.stdout_lines | join('\n') }}\n"
+        dest: "{{ playbook_dir }}/../.lab/snapshot.txt"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+    - name: Compare
+      ansible.builtin.command: python3 {{ playbook_dir }}/../pipeline/drift.py {{ playbook_dir }}/../.lab/snapshot.txt {{ target | default('latest') }}
+      delegate_to: localhost
+      become: false
+      register: drift
+      changed_when: false
+      failed_when: drift.rc not in [0, 1]
+    - name: Result
+      ansible.builtin.debug:
+        msg: "{{ drift.stdout_lines }}"

@@ -1,0 +1,24 @@
+# Runs one SQL file as postgres in "telemetry" on the primary and shows its output.
+#   ansible-playbook run-sql.yml -e file=tests/permissions.sql
+- name: Run a SQL file
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: "Run {{ file }}"
+      ansible.builtin.shell: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -d telemetry 2>&1
+      args:
+        chdir: /
+        stdin: "{{ lookup('ansible.builtin.file', '../' + file) }}"
+      register: out
+      changed_when: false
+      failed_when: false
+      when: recovery.stdout == 'f'
+    - name: Output
+      ansible.builtin.debug:
+        msg: "{{ out.stdout_lines + ['exit code ' + out.rc | string] }}"
+      when: recovery.stdout == 'f'

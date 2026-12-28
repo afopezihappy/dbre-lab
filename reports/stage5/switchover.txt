@@ -1,0 +1,119 @@
+PLAY [Subscription]
+TASK [Ask each server if it is a replica]
+TASK [Remove the dead slot on RDS first, the new one has the same name]
+changed: [pg3 -> ops1(i-XXXX)]
+TASK [Do it: rebuild]
+changed: [pg3]
+TASK [After a rebuild, wait until every table is copied]
+TASK [And check that no reference points at a missing row]
+TASK [Show it]
+ok: [pg3] => {
+    "check.stdout_lines": [
+        "devices 100",
+        "devices without site or model 0",
+        "outages without device 0",
+        "customers without site 0"
+    ]
+}
+PLAY RECAP
+pg1                        : ok=1    changed=0    unreachable=0    failed=0    skipped=5    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=5    rescued=0    ignored=0   
+pg3                        : ok=6    changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+2026-12-26 06:27:54.14423 Successfully switched over to "pg1"
++ Cluster: dbre-lab (7723324113744707512) ------+----+-------------+-----+------------+-----+
+| Member | Host | Role    | State               | TL | Receive LSN | Lag | Replay LSN | Lag |
++--------+------+---------+---------------------+----+-------------+-----+------------+-----+
+| pg1    | pg1  | Leader  | running             | 14 |             |     |            |     |
+| pg2    | pg2  | Replica | in archive recovery | 14 |  1/620000A0 |   0 | 1/620000A0 |   0 |
+| pg3    | pg3  | Replica | stopped             |    |     unknown |     |    unknown |     |
++--------+------+---------+---------------------+----+-------------+-----+------------+-----+
+PLAY [Run a script on ops1]
+TASK [Run scripts/d9-writes.sh]
+TASK [Output]
+ok: [ops1] => {
+    "msg": [
+        "06:28:08 three devices and one site changed on RDS",
+        "exit code 0"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+PLAY [Publisher, RDS]
+TASK [Slot]
+TASK [Show it]
+ok: [ops1] => {
+    "slot.stdout_lines": [
+        "   slot_name   | active | wal_status |  wal_kept  | not_confirmed ",
+        "---------------+--------+------------+------------+---------------",
+        " app_reference | t      | reserved   | 5240 bytes | 0 bytes"
+    ]
+}
+PLAY [Subscriber, the cluster]
+TASK [Subscription and last errors]
+TASK [Show it]
+ok: [pg1] => {
+    "sub.stdout_lines": [
+        "    subname    | subenabled | running |        latest_end_time        | apply_error_count ",
+        "---------------+------------+---------+-------------------------------+-------------------",
+        " app_reference | t          | t       | 2026-12-26 06:28:08.044668+00 |                 0",
+        "",
+        "2026-12-26 06:27:54.662 UTC [9632] LOG:  logical replication apply worker for subscription \"app_reference\" has started"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg1                        : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+pg3                        : ok=1    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+PLAY [Operations server]
+PLAY [AWS certificate list, on every server that connects to RDS]
+PLAY [Roles and migrations on RDS]
+PLAY [Compare both sides]
+TASK [Which database server is the primary]
+TASK [Fingerprint]
+TASK [Show it]
+ok: [ops1] => {
+    "rows.stdout_lines": [
+        "device_models|2|d2c8335fbda9a4464425ce06f00d1f7e",
+        "devices|100|858c54231420f81998793b31dcfec01d",
+        "sites|10|b243d74da6f9a047950a16492f34bc3e"
+    ]
+}
+ok: [pg1] => {
+    "rows.stdout_lines": [
+        "device_models|2|d2c8335fbda9a4464425ce06f00d1f7e",
+        "devices|100|858c54231420f81998793b31dcfec01d",
+        "sites|10|b243d74da6f9a047950a16492f34bc3e"
+    ]
+}
+TASK [Look for the subscription]
+PLAY [Password for the replication login]
+PLAY [Subscription on the cluster]
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+pg1                        : ok=4    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0   
+pg3                        : ok=1    changed=0    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0   
+PLAY [One-time password for this run]
+TASK [Create it in memory]
+PLAY [Find the primary and set the password]
+TASK [Ask each server if it is a replica]
+TASK [Set it]
+PLAY [Each server asks its own PgBouncer (the network lets no database server reach another one's)] ***
+TASK [The right kind of client gets in, the other kind is refused]
+TASK [Result]
+ok: [pg1] => {
+    "msg": "PASS: accepts read-write, refuses standby"
+}
+ok: [pg2] => {
+    "msg": "PASS: accepts standby, refuses read-write"
+}
+ok: [pg3] => {
+    "msg": "PASS: accepts standby, refuses read-write"
+}
+TASK [Must pass]
+PLAY RECAP
+localhost                  : ok=1    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg1                        : ok=5    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg2                        : ok=4    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+pg3                        : ok=4    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   

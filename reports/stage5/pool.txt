@@ -1,0 +1,17 @@
+PLAY [Run a script on ops1]
+TASK [Run scripts/rds-pool-test.py]
+TASK [Output]
+ok: [ops1] => {
+    "msg": [
+        "direct: clients=200 refused=115 queries=2018 p95=13 ms",
+        "   14 x ion slots are reserved for roles with privileges of the \"pg_use_reserved_connections\" role",
+        "   33 x maining connection slots are reserved for roles with privileges of the \"rds_reserved\" role",
+        "   49 x ed: FATAL:  remaining connection slots are reserved for roles with the SUPERUSER attribute",
+        "   19 x s.amazonaws.com\" (10.80.12.240), port 5432 failed: FATAL:  sorry, too many clients already",
+        "proxy: connections on the database during the test: 44",
+        "proxy: clients=200 refused=0 queries=5537 p95=7 ms",
+        "exit code 0"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   

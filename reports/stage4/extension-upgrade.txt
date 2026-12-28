@@ -1,0 +1,10 @@
+start
+  primary: 2.32.2 | rows: 5000
+  replica: 2.32.2 | rows: 5000
+WRONG ORDER: new package on the primary only, then update the extension
+  ALTER EXTENSION
+  primary: 2.32.3 | rows: 5000
+  replica: ERROR:  could not access file "$libdir/timescaledb-2.32.3": No such file or directory | rows: ERROR:  could not access file "$libdir/timescaledb-2.32.3": No such file or directory
+FIX: new package on the replica, no restart
+  primary: 2.32.3 | rows: 5000
+  replica: 2.32.3 | rows: 5000

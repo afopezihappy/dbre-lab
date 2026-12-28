@@ -1,0 +1,24 @@
+route:
+  receiver: mail
+  group_by: [alertname]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+# A missing primary explains the alerts that follow from it, so only the cause is sent.
+inhibit_rules:
+  - source_matchers: [alertname = PrimaryMissing]
+    target_matchers: [alertname =~ "NoSyncStandby|TelemetryStale|SubscriptionDown|WritesSlow"]
+  - source_matchers: [alertname = SlotLost]
+    target_matchers: [alertname = SlotInactive]
+receivers:
+  - name: mail
+    sns_configs:
+      - topic_arn: {{ alert_topic }}
+        sigv4: { region: us-east-1 }
+        send_resolved: true
+        subject: '{% raw %}{{ .Status | toUpper }}: {{ .CommonLabels.alertname }}{% endraw %}'
+        message: |
+          {% raw %}{{ range .Alerts }}{{ .Status }}: {{ .Annotations.summary }}
+          Runbook: docs/runbooks/{{ .Labels.alertname }}.md
+          {{ end }}{% endraw %}
+

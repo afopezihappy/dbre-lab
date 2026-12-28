@@ -1,0 +1,16 @@
+# Runs one script on ops1, or on another server with -e on=mon1, and shows its output.
+#   ansible-playbook ops-run.yml -e script=tests/rds-permissions.sh
+#   ansible-playbook ops-run.yml -e '{"script":"scripts/x.sh","script_args":"one two"}'
+- name: Run a script
+  hosts: "{{ on | default('ops') }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: "Run {{ script }}"
+      ansible.builtin.script: "../{{ script }} {{ script_args | default('') }}"
+      register: out
+      changed_when: false
+      failed_when: false
+    - name: Output
+      ansible.builtin.debug:
+        msg: "{{ out.stdout_lines + ['exit code ' + out.rc | string] }}"

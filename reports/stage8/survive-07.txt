@@ -1,0 +1,3 @@
+PASS  subscription is running: t
+PASS  slot on RDS: app_reference | t | reserved
+RESULT: PASS

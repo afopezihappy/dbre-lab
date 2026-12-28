@@ -1,0 +1,22 @@
+# Versions are pinned, so a rebuild gives the same cluster.
+pg_version: "16.16"
+timescaledb_version: "2.32.3"
+patroni_version: "4.1.6"
+pgbackrest_version: "2.60.2"
+pgbouncer_version: "1.26.2"
+etcd_version: "3.6.18"
+etcd_sha256: 3482439e0971c6f538b477356fc86825c3a792d2a8d5e67b15550b552e35f3cb
+vpc_cidr: 10.80.0.0/16
+pki_src: "{{ playbook_dir }}/../.lab/pki"
+pg_data: /pgdata/16
+pg_wal: /pgwal/16
+stanza: dbre-lab
+archive_command: "pgbackrest --stanza={{ stanza }} archive-push %p"
+flyway_image: flyway/flyway:11-alpine@sha256:df06535dfd6559ae5f0628c4761013dfa4ea6a30cf6e34294931d8091f55a18f
+# Monitoring. Checksums are from each project's release page.
+node_exporter: { version: "1.13.1", sha256: 5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477 }
+postgres_exporter: { version: "0.21.1", sha256: 02f316da4e9e409749d6f3b25102d3561cb408023110f3653f6514548926ff0c }
+pgbouncer_exporter: { version: "0.12.1", sha256: fa391b513d3a3f03843a6e0d64e711fda1f057dc43133db5c1b130ba38767857 }
+prometheus: { version: "3.17.0", sha256: 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427 }
+alertmanager: { version: "0.35.1", sha256: 626bb9ae4486e14044705a6d6a0394f2ad8e3bf40df918f18f15b3d3775aa069 }
+grafana_version: "13.4.1"

@@ -1,0 +1,158 @@
+# Alert rules. Double square brackets are filled in by Ansible, double curly ones by Prometheus.
+# Each alert has a runbook with the same name in docs/runbooks.
+groups:
+  - name: service levels
+    rules:
+      # A second is good when the canary's write was confirmed. Goal: 99.9% of all seconds.
+      - { record: "slo:write_bad:ratio5m", expr: "1 - increase(canary_good_seconds_total[5m]) / increase(canary_seconds_total[5m])" }
+      - { record: "slo:write_bad:ratio1h", expr: "1 - increase(canary_good_seconds_total[1h]) / increase(canary_seconds_total[1h])" }
+      # Goal: 99% of confirmed writes within 50 ms.
+      - { record: "slo:write_fast:ratio5m", expr: 'increase(canary_latency_seconds_bucket{le="0.05"}[5m]) / ignoring(le) increase(canary_latency_seconds_count[5m])' }
+      # Goal: the newest reading is younger than 30 s, 99% of the time.
+      - { record: "slo:fresh:bool", expr: "max(lab_telemetry_newest_age_seconds) < bool 30" }
+      - alert: WriteErrorBudgetBurn
+        # 14.4 times too fast: a month's budget would be gone in 2 days. The short window stops it early.
+        expr: "slo:write_bad:ratio1h > 14.4 * 0.001 and slo:write_bad:ratio5m > 14.4 * 0.001"
+        labels: { severity: critical }
+        annotations: { summary: "Writes fail too often: {{ $value | humanizePercentage }} of the last hour" }
+      - alert: WritesSlow
+        # The goal is 99%, the alert waits for 95%. At 99% it fired 5 times in 6 quiet hours while the goal was met.
+        expr: "slo:write_fast:ratio5m < 0.95"
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "Only {{ $value | humanizePercentage }} of writes finished within 50 ms" }
+      - alert: TelemetryStale
+        expr: "max(lab_telemetry_newest_age_seconds) > 60"
+        for: 15s
+        labels: { severity: critical }
+        annotations: { summary: "The newest reading is {{ $value | humanizeDuration }} old" }
+
+  - name: cluster
+    rules:
+      - alert: PrimaryMissing
+        expr: "(sum(patroni_primary) or vector(0)) < 1"
+        labels: { severity: critical }
+        annotations: { summary: "No server accepts writes" }
+      - alert: LeaderChanged
+        expr: "max(patroni_postgres_timeline) > max(patroni_postgres_timeline offset 5m)"
+        labels: { severity: info }
+        annotations: { summary: "Another server became primary, timeline {{ $value }}" }
+      - alert: NoSyncStandby
+        expr: "(sum(patroni_sync_standby) or vector(0)) < 1"
+        for: 45s
+        labels: { severity: critical }
+        annotations: { summary: "A commit exists on one server only. Losing it now loses data" }
+      - alert: EtcdMemberDown
+        expr: 'up{job="etcd"} == 0'
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "etcd on {{ $labels.instance }} does not answer" }
+      - alert: ReplicaBehind
+        expr: "lab_replica_behind_bytes > 50e6"
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.replica }} is {{ $value | humanize1024 }}B behind" }
+      - alert: PgBouncerDown
+        expr: "pgbouncer_up == 0"
+        for: 15s
+        labels: { severity: critical }
+        annotations: { summary: "PgBouncer on {{ $labels.instance }} does not answer" }
+      - alert: PostgresDown
+        expr: "pg_up == 0"
+        for: 15s
+        labels: { severity: critical }
+        annotations: { summary: "PostgreSQL on {{ $labels.instance }} does not answer" }
+      - alert: MetricQueryFails
+        # A query that runs every 5 minutes shows its error for one scrape only. Three in 16 minutes is no accident.
+        expr: "sum_over_time(pg_exporter_last_scrape_error[16m]) >= 3"
+        labels: { severity: warning }
+        annotations: { summary: "A metric query fails again and again on {{ $labels.instance }}. Its alerts cannot fire" }
+      - alert: TargetDown
+        expr: 'up{job!="etcd"} == 0'
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "No metrics from {{ $labels.job }} on {{ $labels.instance }}" }
+
+  - name: logical replication
+    rules:
+      - alert: SlotKeepsWal
+        expr: 'lab_slot_kept_bytes{slot_type="logical"} > 2 * 1024^3'
+        labels: { severity: critical }
+        annotations: { summary: "Slot {{ $labels.slot_name }} keeps {{ $value | humanize1024 }}B. RDS drops it at 4 GiB" }
+      - alert: SlotInactive
+        expr: "lab_slot_active == 0"
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "Nobody reads slot {{ $labels.slot_name }} on {{ $labels.instance }}" }
+      - alert: SlotLost
+        expr: "lab_slot_lost == 1"
+        labels: { severity: critical }
+        annotations: { summary: "Slot {{ $labels.slot_name }} lost its WAL. The copy must be rebuilt" }
+      - alert: SubscriptionDown
+        expr: "lab_subscription_enabled == 0 or lab_subscription_running == 0"
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: "Subscription {{ $labels.subscription }} is not running" }
+
+  - name: database
+    rules:
+      - alert: ConnectionsNearLimit
+        expr: "lab_activity_connections / lab_activity_max_connections > 0.8"
+        for: 15s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.instance }} uses {{ $value | humanizePercentage }} of its connections" }
+      - alert: LongQuery
+        expr: "lab_activity_longest_query_seconds > 120"
+        labels: { severity: warning }
+        annotations: { summary: "A query on {{ $labels.instance }} runs for {{ $value | humanizeDuration }}" }
+      - alert: BlockedSessions
+        expr: "lab_activity_blocked > 0"
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} sessions wait for a lock on {{ $labels.instance }}" }
+      - alert: IdleInTransaction
+        expr: "lab_activity_longest_idle_in_transaction_seconds > 60"
+        labels: { severity: warning }
+        annotations: { summary: "A transaction on {{ $labels.instance }} is idle for {{ $value | humanizeDuration }}" }
+      - alert: XidAgeHigh
+        expr: "max by (instance) (lab_xid_age) > [[ limit_xid_age | default(500000000) ]]"
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.instance }} is {{ $value | humanize }} transactions from its last freeze" }
+      - alert: TimescaleJobFailed
+        expr: "lab_job_failed == 1"
+        labels: { severity: warning }
+        annotations: { summary: "Job {{ $labels.exported_job }} ({{ $labels.name }}) failed its last run" }
+      - alert: TotalsWrong
+        # Late readings are normal and the policies need up to 75 minutes for them. After 2 hours nobody will fix it.
+        expr: "lab_totals_hours_wrong > 0"
+        for: [[ limit_totals_for | default('2h') ]]
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} hourly totals do not match the raw readings" }
+
+  - name: storage and backup
+    rules:
+      - alert: DiskAlmostFull
+        expr: '1 - node_filesystem_avail_bytes{fstype="xfs"} / node_filesystem_size_bytes > 0.8'
+        for: 15s
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} is {{ $value | humanizePercentage }} full" }
+      - alert: DiskFillsSoon
+        expr: '1 - node_filesystem_avail_bytes{fstype="xfs"} / node_filesystem_size_bytes > 0.5 and predict_linear(node_filesystem_avail_bytes[30m], 4 * 3600) < 0'
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} will be full within 4 hours" }
+      - alert: RdsDiskLow
+        expr: "lab_rds_disk_free_bytes < [[ limit_rds_free_gb | default(4) ]] * 1024^3"
+        labels: { severity: critical }
+        annotations: { summary: "RDS has {{ $value | humanize1024 }}B of disk left" }
+      - alert: WalArchiveFailing
+        expr: 'increase(pg_stat_archiver_failed_count{database="cluster"}[5m]) > 0'
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.instance }} cannot send WAL to S3. A restore would miss the newest changes" }
+      - alert: BackupTooOld
+        expr: "time() - max(lab_backup_end_seconds) > [[ limit_backup_hours | default(26) ]] * 3600"
+        labels: { severity: critical }
+        annotations: { summary: "The last backup is {{ $value | humanizeDuration }} old" }
+      - alert: CertificateEnds
+        expr: "lab_cert_end_seconds - time() < 30 * 86400"
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.file }} on {{ $labels.instance }} ends in {{ $value | humanizeDuration }}" }

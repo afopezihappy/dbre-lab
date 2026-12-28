@@ -1,0 +1,114 @@
+# D7: forced failover of RDS while two clients write, one direct and one through RDS Proxy.
+#   ansible-playbook drill-d7.yml -e aws_profile=<profile>
+# The written table is also replicated, so a write lost on the way to the cluster shows too.
+- name: Drill table on both sides
+  hosts: ops
+  become: true
+  gather_facts: false
+  tasks:
+    - name: On RDS, published
+      ansible.builtin.command:
+        cmd: /usr/local/bin/rds-sql lab_migrator -q
+        stdin: |
+          CREATE TABLE IF NOT EXISTS app.failover_drill (run text, n int, at timestamptz DEFAULT now(), PRIMARY KEY (run, n));
+          GRANT SELECT, INSERT ON app.failover_drill TO lab_app;
+          GRANT SELECT ON app.failover_drill TO lab_replicator;
+          DO $$ BEGIN
+            IF NOT EXISTS (SELECT FROM pg_publication_tables WHERE pubname = 'app_reference' AND tablename = 'failover_drill') THEN
+              ALTER PUBLICATION app_reference ADD TABLE app.failover_drill;
+            END IF;
+          END $$;
+      changed_when: false
+    - name: Copy the writer
+      ansible.builtin.copy:
+        src: ../scripts/rds-writer.py
+        dest: /usr/local/bin/rds-writer.py
+        mode: "0755"
+- name: The same table on the cluster
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Create it and subscribe
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -d telemetry
+        stdin: |
+          CREATE TABLE IF NOT EXISTS app.failover_drill (run text, n int, at timestamptz, PRIMARY KEY (run, n));
+          ALTER TABLE app.failover_drill OWNER TO migrator;
+          ALTER SUBSCRIPTION app_reference REFRESH PUBLICATION;
+      when: recovery.stdout == 'f'
+      changed_when: false
+- name: Fail over while writing
+  hosts: ops
+  become: true
+  gather_facts: false
+  vars:
+    run_name: "{{ lookup('pipe', 'date -u +%Y%m%d-%H%M%S') }}"
+  tasks:
+    - name: Keep one name for this run
+      ansible.builtin.set_fact:
+        this_run: "{{ run_name }}"
+    - name: Start both writers
+      ansible.builtin.command: python3 /usr/local/bin/rds-writer.py {{ item }} {{ seconds | default(200) }} {{ this_run }}-{{ item }}
+      loop: [direct, proxy]
+      async: 400
+      poll: 0
+      register: writers
+      changed_when: false
+    - name: Let them write for 20 seconds
+      ansible.builtin.wait_for:
+        timeout: 20
+    - name: Force the failover
+      ansible.builtin.command: aws rds reboot-db-instance --profile {{ aws_profile }} --region us-east-1 --db-instance-identifier {{ project }}-app --force-failover --query DBInstance.DBInstanceStatus --output text
+      delegate_to: localhost
+      become: false
+      changed_when: true
+    - name: Wait for the writers
+      ansible.builtin.async_status:
+        jid: "{{ item.ansible_job_id }}"
+      loop: "{{ writers.results }}"
+      loop_control: { label: "{{ item.item }}" }
+      register: done
+      until: done.finished
+      retries: 40
+      delay: 10
+    - name: Result
+      ansible.builtin.debug:
+        msg: "{{ item.stdout_lines }}"
+      loop: "{{ done.results }}"
+      loop_control: { label: "{{ item.item.item }}" }
+    - name: Rows on RDS
+      ansible.builtin.command: /usr/local/bin/rds-sql lab_app -At -c "SELECT count(*), md5(string_agg(run || n, ',' ORDER BY run, n)) FROM app.failover_drill"
+      register: rds_rows
+      changed_when: false
+    - name: What RDS says happened
+      ansible.builtin.command: aws rds describe-events --profile {{ aws_profile }} --region us-east-1 --source-type db-instance --source-identifier {{ project }}-app --duration 10 --query "Events[].[Date,Message]" --output text
+      delegate_to: localhost
+      become: false
+      register: events
+      changed_when: false
+    - name: Events
+      ansible.builtin.debug:
+        var: events.stdout_lines
+- name: Did every row reach the cluster
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Rows on the cluster
+      ansible.builtin.command: sudo -u postgres psql -XAt -d telemetry -c "SELECT count(*), md5(string_agg(run || n, ',' ORDER BY run, n)) FROM app.failover_drill"
+      register: rows
+      until: rows.stdout == hostvars[groups['ops'][0]].rds_rows.stdout
+      retries: 12
+      delay: 5
+      changed_when: false
+      failed_when: false
+      when: recovery.stdout == 'f'
+    - name: Compare
+      ansible.builtin.debug:
+        msg: "RDS {{ hostvars[groups['ops'][0]].rds_rows.stdout }} | cluster {{ rows.stdout }} | {{ 'PASS' if rows.stdout == hostvars[groups['ops'][0]].rds_rows.stdout else 'FAIL' }}"
+      when: recovery.stdout == 'f'

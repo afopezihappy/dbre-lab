@@ -1,0 +1,15 @@
+[Unit]
+Description=pgBackRest server, lets the other database servers read files for a backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=postgres
+Group=postgres
+ExecStart=/usr/bin/pgbackrest server
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

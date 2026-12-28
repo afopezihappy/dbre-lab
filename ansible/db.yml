@@ -1,0 +1,156 @@
+# Builds the database servers. Run etcd.yml first. A second run must report changed=0.
+- name: Database servers
+  hosts: db
+  become: true
+  vars:
+    disk_by_id: /dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_
+    pgdg: https://download.postgresql.org/pub/repos/yum
+  tasks:
+    # ---------- disks ----------
+    - name: Format the data and WAL disks, only if empty
+      community.general.filesystem:
+        fstype: xfs
+        dev: "{{ disk_by_id }}{{ item | replace('-', '') }}"
+      loop: ["{{ data_volume }}", "{{ wal_volume }}"]
+    - name: Mount them
+      ansible.posix.mount:
+        path: "{{ item.path }}"
+        src: "{{ disk_by_id }}{{ item.vol | replace('-', '') }}"
+        fstype: xfs
+        opts: noatime,nofail
+        state: mounted
+      loop:
+        - { path: /pgdata, vol: "{{ data_volume }}" }
+        - { path: /pgwal, vol: "{{ wal_volume }}" }
+
+    # ---------- packages ----------
+    - name: Trust the PostgreSQL signing key
+      ansible.builtin.rpm_key:
+        key: "{{ pgdg }}/keys/PGDG-RPM-GPG-KEY-RHEL"
+    - name: Add the PostgreSQL repositories
+      ansible.builtin.yum_repository:
+        name: "{{ item.name }}"
+        description: "{{ item.name }}"
+        baseurl: "{{ pgdg }}/{{ item.dir }}/redhat/rhel-9-x86_64"
+        gpgcheck: true
+        gpgkey: "{{ pgdg }}/keys/PGDG-RPM-GPG-KEY-RHEL"
+        # PGDG's own TimescaleDB build has no compression or continuous aggregates.
+        exclude: timescaledb*
+      loop:
+        - { name: pgdg16, dir: "16" }
+        - { name: pgdg-common, dir: common }
+    - name: Add the TimescaleDB repository
+      ansible.builtin.yum_repository:
+        name: timescaledb
+        description: timescaledb
+        baseurl: https://packagecloud.io/timescale/timescaledb/el/9/x86_64
+        # This vendor signs the package list, not each package.
+        gpgcheck: false
+        repo_gpgcheck: true
+        gpgkey: https://packagecloud.io/timescale/timescaledb/gpgkey
+    - name: Turn off the PostgreSQL that ships with CentOS
+      ansible.builtin.copy:
+        dest: /etc/dnf/modules.d/postgresql.module
+        mode: "0644"
+        content: |
+          [postgresql]
+          name=postgresql
+          stream=
+          profiles=
+          state=disabled
+    - name: Add the extra libraries repository
+      ansible.builtin.dnf:
+        name: epel-release
+    - name: Install PostgreSQL, TimescaleDB, Patroni and pgBackRest
+      ansible.builtin.dnf:
+        name:
+          - "postgresql16-server-{{ pg_version }}"
+          - "postgresql16-contrib-{{ pg_version }}"
+          - "timescaledb-2-loader-postgresql-16-{{ timescaledb_version }}"
+          - "timescaledb-2-postgresql-16-{{ timescaledb_version }}"
+          - "patroni-{{ patroni_version }}"
+          - "patroni-etcd-{{ patroni_version }}"
+          - "pgbackrest-{{ pgbackrest_version }}"
+          - awscli2
+        enablerepo: crb
+
+    # ---------- settings ----------
+    - name: Create database folders
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: postgres
+        group: postgres
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /pgdata, mode: "0755" }
+        - { path: /pgwal, mode: "0755" }
+        - { path: "{{ pg_data }}", mode: "0700" }
+        - { path: /etc/patroni, mode: "0750" }
+    - name: Install this server's certificate
+      ansible.builtin.copy:
+        src: "{{ pki_src }}/{{ inventory_hostname }}.{{ item }}"
+        dest: "/etc/patroni/server.{{ item }}"
+        owner: postgres
+        group: postgres
+        mode: "0600"
+      loop: [crt, key]
+      no_log: true
+      notify: Reload Patroni
+    - name: Install the password loader
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', 'load-secrets.sh', rstrip=False) | replace('dbre-lab', project) }}"
+        dest: /usr/local/bin/patroni-load-secrets
+        mode: "0755"
+    - name: Install the cluster command
+      ansible.builtin.copy:
+        src: pctl.sh
+        dest: /usr/local/bin/pctl
+        mode: "0755"
+    - name: Install the script that tells PgBouncer about a new role
+      ansible.builtin.copy:
+        src: pooler-role-change.sh
+        dest: /usr/local/bin/pooler-role-change
+        mode: "0755"
+    - name: Let it run exactly that one PgBouncer command
+      ansible.builtin.copy:
+        content: |
+          postgres ALL=(pgbouncer) NOPASSWD: /usr/bin/psql -X -h /run/pgbouncer -p 6432 -U pgbouncer pgbouncer -c RECONNECT
+        dest: /etc/sudoers.d/pooler-role-change
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+    - name: Write Patroni settings
+      ansible.builtin.template:
+        src: patroni.yml.j2
+        dest: /etc/patroni/patroni.yml
+        group: postgres
+        mode: "0640"
+      notify: Reload Patroni
+    - name: Install the Patroni service
+      ansible.builtin.copy:
+        src: patroni.service
+        dest: /etc/systemd/system/patroni.service
+        mode: "0644"
+    - name: Start Patroni
+      ansible.builtin.systemd_service:
+        name: patroni
+        state: started
+        enabled: true
+        daemon_reload: true
+    # The dcs part of patroni.yml counts only when a cluster is created, so a running one is changed here.
+    - name: Read the settings of the running cluster
+      ansible.builtin.command: /usr/local/bin/pctl show-config
+      register: dcs
+      changed_when: false
+      run_once: true
+    - name: Do not keep the text of ALTER ROLE, which can hold a password
+      ansible.builtin.command:
+        argv: [/usr/local/bin/pctl, edit-config, --force, -s, 'postgresql.parameters.pg_stat_statements.track_utility="off"']
+      run_once: true
+      when: (dcs.stdout | from_yaml).postgresql.parameters['pg_stat_statements.track_utility'] is not defined
+      changed_when: true
+  handlers:
+    - name: Reload Patroni
+      ansible.builtin.systemd_service:
+        name: patroni
+        state: reloaded

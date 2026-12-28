@@ -1,0 +1,20 @@
+    "stdout_lines": [
+        "drop at , restore to 2026-12-27 03:03:16",
+        "2026-12-27 03:03:35.423 P00   INFO: restore command end: completed successfully (17526ms)",
+        "server started",
+        "recovery finished",
+        " count  ",
+        "--------",
+        " 200000",
+        "(1 row)",
+        "",
+        "COPY 200000",
+        "server stopped",
+        "logical workers in the copy: 0",
+        "26 s"
+    ]
+}
+PASS  rows in public.invoices: 200000
+PASS  fingerprint: f9a059128c490e10ab84fd71c69aefe8
+PASS  restored copies left on the servers: 0
+RESULT: PASS

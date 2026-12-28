@@ -1,0 +1,121 @@
+scope: dbre-lab
+namespace: /service/
+name: {{ inventory_hostname }}
+
+restapi:
+  listen: {{ private_ip }}:8008
+  connect_address: {{ inventory_hostname }}:8008
+  certfile: /etc/patroni/server.crt
+  keyfile: /etc/patroni/server.key
+  cafile: /etc/pki/dbre-lab-ca.crt
+  # The load balancer has no client certificate. Changes still need the password.
+  verify_client: none
+  authentication:
+    username: patroni
+
+ctl:
+  cacert: /etc/pki/dbre-lab-ca.crt
+  certfile: /etc/patroni/server.crt
+  keyfile: /etc/patroni/server.key
+
+etcd3:
+  hosts:
+{% for h in groups['etcd'] | sort %}
+    - {{ h }}:2379
+{% endfor %}
+  protocol: https
+  cacert: /etc/pki/dbre-lab-ca.crt
+  cert: /etc/patroni/server.crt
+  key: /etc/patroni/server.key
+
+bootstrap:
+{% if rebuild_from_backup | default(false) %}
+  # Used only by rebuild.yml: fill an empty server from the backup bucket.
+  method: pgbackrest
+  pgbackrest:
+    command: /usr/bin/pgbackrest --stanza={{ stanza }} --link-all restore
+    keep_existing_recovery_conf: true
+    no_params: true
+{% endif %}
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 10
+    maximum_lag_on_failover: 1048576
+    # A commit is confirmed only after a second server has it.
+    synchronous_mode: true
+    # Losing etcd alone does not demote a healthy primary.
+    failsafe_mode: true
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        shared_preload_libraries: timescaledb,pg_stat_statements
+        # Without this the text of ALTER ROLE ... PASSWORD is kept where pg_monitor can read it.
+        # db.yml keeps a running cluster on the same value.
+        pg_stat_statements.track_utility: "off"
+        timescaledb.telemetry_level: "off"
+        shared_buffers: 1GB
+        effective_cache_size: 3GB
+        work_mem: 8MB
+        maintenance_work_mem: 256MB
+        max_wal_size: 4GB
+        wal_level: logical
+        max_connections: 100
+        max_wal_senders: 10
+        max_replication_slots: 10
+        wal_log_hints: "on"
+        hot_standby: "on"
+        archive_mode: "on"
+        # backup.yml keeps a running cluster on these same two values.
+        archive_command: "{{ archive_command }}"
+        archive_timeout: 60s
+        log_min_duration_statement: 500
+        log_checkpoints: "on"
+        log_lock_waits: "on"
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+    - waldir: {{ pg_wal }}
+
+postgresql:
+  listen: "{{ private_ip }},127.0.0.1:5432"
+  connect_address: {{ inventory_hostname }}:5432
+  data_dir: {{ pg_data }}
+  bin_dir: /usr/pgsql-16/bin
+  pgpass: /run/patroni/pgpass
+  callbacks:
+    on_role_change: /usr/local/bin/pooler-role-change
+  # A replica that is too far behind reads the missing WAL from the backup bucket.
+  recovery_conf:
+    restore_command: pgbackrest --stanza={{ stanza }} archive-get %f "%p"
+  basebackup:
+    - waldir: {{ pg_wal }}
+  authentication:
+    superuser:
+      username: postgres
+      sslmode: verify-full
+      sslrootcert: /etc/pki/dbre-lab-ca.crt
+    replication:
+      username: replicator
+      sslmode: verify-full
+      sslrootcert: /etc/pki/dbre-lab-ca.crt
+  parameters:
+    unix_socket_directories: /run/postgresql
+    password_encryption: scram-sha-256
+    ssl: "on"
+    ssl_cert_file: /etc/patroni/server.crt
+    ssl_key_file: /etc/patroni/server.key
+    ssl_ca_file: /etc/pki/dbre-lab-ca.crt
+    ssl_min_protocol_version: TLSv1.2
+  pg_hba:
+    - local     all         postgres                   peer
+    - local     all         pgbouncer                  peer
+    # The metrics exporter runs as the operating system user "monitor", so it needs no password.
+    - local     all         monitor                    peer
+    - local     all         all                        scram-sha-256
+    - hostssl   replication replicator {{ vpc_cidr }}  scram-sha-256
+    # Patroni also checks its own server with a replication connection.
+    - hostssl   replication replicator 127.0.0.1/32    scram-sha-256
+    - hostssl   all         all        {{ vpc_cidr }}  scram-sha-256
+    - hostssl   all         all        127.0.0.1/32    scram-sha-256

@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (ignored by Git) and fill in from the bootstrap outputs.
+# project = "<name>"   only for a second lab, the default is dbre-lab
+aws_profile         = "<admin profile>"
+account_id          = "<12-digit account ID>"
+deploy_role_arn     = "<deploy_role_arn>"
+data_kms_key_arn    = "<data_kms_key_arn>"
+state_bucket        = "<state_bucket>"
+ssh_public_key_file = "../../.lab/id_ed25519.pub"
+rds_proxy_role_arn  = "<rds_proxy_role_arn>"
+alert_email         = "<address for alerts>"

@@ -1,0 +1,13 @@
+    "writer.stdout_lines": [
+        "02:50:26.865 writing to 10.80.10.97",
+        "attempts=340 confirmed=340 failed=0",
+        "longest gap without a confirmed write: 0.3 s (02:50:34.341 to 02:50:34.615)",
+        "confirmed but missing afterwards: 0",
+        "stored but never confirmed: 0"
+PASS  servers in the cluster: 3
+PASS  primary: 1
+PASS  synchronous replica: 1
+PASS  etcd1: active
+PASS  etcd2: active
+PASS  etcd3: active
+RESULT: PASS

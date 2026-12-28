@@ -1,0 +1,590 @@
+[
+ {
+  "days": 1,
+  "twice_percent": 0,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 62914560,
+  "late": {
+   "sent": 14300,
+   "stored": 14300,
+   "seconds": 0.1
+  },
+  "bytes_late": 65011712,
+  "before": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.0,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 14400,
+   "stored": 14400,
+   "seconds": 0.1
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 67108864,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 2,
+  "twice_percent": 10,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 58720256,
+  "late": {
+   "sent": 31559,
+   "stored": 28700,
+   "seconds": 0.2
+  },
+  "bytes_late": 62914560,
+  "before": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.0,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 31545,
+   "stored": 28700,
+   "seconds": 0.3
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 67108864,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 3,
+  "twice_percent": 5,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 55574528,
+  "late": {
+   "sent": 45245,
+   "stored": 43100,
+   "seconds": 0.3
+  },
+  "bytes_late": 60817408,
+  "before": {
+   "hours_wrong": 10,
+   "readings_missing": 600,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.0,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 45219,
+   "stored": 43090,
+   "seconds": 0.3
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 67108864,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 4,
+  "twice_percent": 0,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 51380224,
+  "late": {
+   "sent": 57500,
+   "stored": 57500,
+   "seconds": 0.4
+  },
+  "bytes_late": 59768832,
+  "before": {
+   "hours_wrong": 250,
+   "readings_missing": 15000,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 954.37,
+   "off_percent": -4.83
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.1,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 57480,
+   "stored": 57480,
+   "seconds": 0.4
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 67108864,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 5,
+  "twice_percent": 0,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 47185920,
+  "late": {
+   "sent": 71900,
+   "stored": 71900,
+   "seconds": 0.5
+  },
+  "bytes_late": 57671680,
+  "before": {
+   "hours_wrong": 490,
+   "readings_missing": 29400,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 904.03,
+   "off_percent": -9.85
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.2,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 71870,
+   "stored": 71870,
+   "seconds": 0.5
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 67108864,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 5,
+  "twice_percent": 10,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 47185920,
+  "late": {
+   "sent": 79173,
+   "stored": 71900,
+   "seconds": 0.6
+  },
+  "bytes_late": 57671680,
+  "before": {
+   "hours_wrong": 490,
+   "readings_missing": 29400,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 904.03,
+   "off_percent": -9.85
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.2,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 79011,
+   "stored": 71870,
+   "seconds": 0.6
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 67108864,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 5,
+  "twice_percent": 50,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 47185920,
+  "late": {
+   "sent": 107677,
+   "stored": 71900,
+   "seconds": 0.7
+  },
+  "bytes_late": 57671680,
+  "before": {
+   "hours_wrong": 490,
+   "readings_missing": 29400,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 904.03,
+   "off_percent": -9.85
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.2,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 108004,
+   "stored": 71870,
+   "seconds": 0.7
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 67108864,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 7,
+  "twice_percent": 5,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 39845888,
+  "late": {
+   "sent": 105798,
+   "stored": 100700,
+   "seconds": 0.8
+  },
+  "bytes_late": 53477376,
+  "before": {
+   "hours_wrong": 970,
+   "readings_missing": 58200,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 802.47,
+   "off_percent": -19.98
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.3,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 105365,
+   "stored": 100380,
+   "seconds": 0.8
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 68157440,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 8,
+  "twice_percent": 10,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 36700160,
+  "late": {
+   "sent": 126626,
+   "stored": 115100,
+   "seconds": 0.9
+  },
+  "bytes_late": 52428800,
+  "before": {
+   "hours_wrong": 1210,
+   "readings_missing": 72600,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 753.32,
+   "off_percent": -24.88
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.4,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 126132,
+   "stored": 114770,
+   "seconds": 0.9
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 68157440,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 10,
+  "twice_percent": 5,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 36700160,
+  "late": {
+   "sent": 151146,
+   "stored": 143900,
+   "seconds": 1.1
+  },
+  "bytes_late": 56623104,
+  "before": {
+   "hours_wrong": 1690,
+   "readings_missing": 101400,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 651.04,
+   "off_percent": -35.08
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.5,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 150673,
+   "stored": 143550,
+   "seconds": 1.1
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 74448896,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 12,
+  "twice_percent": 20,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 36700160,
+  "late": {
+   "sent": 207086,
+   "stored": 172610,
+   "seconds": 1.5
+  },
+  "bytes_late": 59768832,
+  "before": {
+   "hours_wrong": 2170,
+   "readings_missing": 130110,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 554.65,
+   "off_percent": -44.69
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.6,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 206610,
+   "stored": 172250,
+   "seconds": 1.5
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 79691776,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ },
+ {
+  "days": 14,
+  "twice_percent": 10,
+  "chunks_compressed": "14 of 22",
+  "bytes_start": 35651584,
+  "late": {
+   "sent": 221623,
+   "stored": 201390,
+   "seconds": 1.7
+  },
+  "bytes_late": 63963136,
+  "before": {
+   "hours_wrong": 2650,
+   "readings_missing": 158890,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 457.03,
+   "off_percent": -54.42
+  },
+  "jobs_failed": 0,
+  "repair_seconds": 0.7,
+  "repaired": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1002.8,
+   "shown_kwh": 1002.8,
+   "off_percent": 0.0
+  },
+  "late_2": {
+   "sent": 221054,
+   "stored": 201050,
+   "seconds": 1.7
+  },
+  "after": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1036.43,
+   "shown_kwh": 1036.43,
+   "off_percent": 0.0
+  },
+  "idle_seconds": 0.0,
+  "bytes_recompressed": 85983232,
+  "healthy_site": {
+   "hours_wrong": 0,
+   "readings_missing": 0,
+   "raw_kwh": 1024.41,
+   "shown_kwh": 1024.41,
+   "off_percent": 0.0
+  }
+ }
+]

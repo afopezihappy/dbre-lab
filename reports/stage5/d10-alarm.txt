@@ -1,0 +1,26 @@
+stop 06:03:24
+changed: [pg3]
+pg1                        : ok=1    changed=0    unreachable=0    failed=0    skipped=5    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=5    rescued=0    ignored=0   
+pg3                        : ok=2    changed=1    unreachable=0    failed=0    skipped=4    rescued=0    ignored=0   
+ops1 | CHANGED | rc=0 >>
+06:03:38 round 1: reserved 244 MB kept 3916 MB until the cap
+06:03:44 round 2: reserved 489 MB kept 3671 MB until the cap
+06:03:51 round 3: reserved 733 MB kept 3427 MB until the cap
+06:03:58 round 4: reserved 977 MB kept 3183 MB until the cap
+06:04:04 round 5: reserved 1221 MB kept 2939 MB until the cap
+06:04:11 round 6: reserved 1466 MB kept 2694 MB until the cap
+06:04:17 round 7: reserved 1710 MB kept 2450 MB until the cap
+06:04:24 round 8: reserved 1954 MB kept 2206 MB until the cap
+06:04:29 round 9: extended 2198 MB kept 1962 MB until the cap
+06:04:33 round 10: extended 2443 MB kept 1717 MB until the cap
+06:04:37 alarm=OK OldestReplicationSlotLag=0.00GB TransactionLogsDiskUsage=0.81GB FreeStorageSpace=18.44GB
+06:04:54 alarm=OK OldestReplicationSlotLag=0.00GB TransactionLogsDiskUsage=0.81GB FreeStorageSpace=18.44GB
+06:05:11 alarm=OK OldestReplicationSlotLag=1.86GB TransactionLogsDiskUsage=2.63GB FreeStorageSpace=16.33GB
+06:05:28 alarm=OK OldestReplicationSlotLag=1.86GB TransactionLogsDiskUsage=2.63GB FreeStorageSpace=16.33GB
+06:05:45 alarm=OK OldestReplicationSlotLag=1.86GB TransactionLogsDiskUsage=2.63GB FreeStorageSpace=16.33GB
+06:06:03 alarm=OK OldestReplicationSlotLag=2.39GB TransactionLogsDiskUsage=2.69GB FreeStorageSpace=16.56GB
+06:06:20 alarm=OK OldestReplicationSlotLag=2.39GB TransactionLogsDiskUsage=2.69GB FreeStorageSpace=16.56GB
+06:06:38 alarm=OK OldestReplicationSlotLag=2.39GB TransactionLogsDiskUsage=2.69GB FreeStorageSpace=16.56GB
+06:06:55 alarm=OK OldestReplicationSlotLag=2.39GB TransactionLogsDiskUsage=2.69GB FreeStorageSpace=16.56GB
+06:07:12 alarm=ALARM OldestReplicationSlotLag=2.39GB TransactionLogsDiskUsage=2.69GB FreeStorageSpace=16.56GB

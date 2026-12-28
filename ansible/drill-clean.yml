@@ -1,0 +1,23 @@
+# Removes the tables that drills D7 and D10 made, on both sides.
+#   ansible-playbook drill-clean.yml
+- name: RDS
+  hosts: ops
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Drop the drill tables, which also takes them out of the publication
+      ansible.builtin.command: /usr/local/bin/rds-sql lab_migrator -q -c "DROP TABLE IF EXISTS app.failover_drill, app.load"
+      changed_when: false
+- name: Cluster
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Forget the table and drop it
+      ansible.builtin.command: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -d telemetry -c "ALTER SUBSCRIPTION app_reference REFRESH PUBLICATION" -c "DROP TABLE IF EXISTS app.failover_drill"
+      when: recovery.stdout == 'f'
+      changed_when: false

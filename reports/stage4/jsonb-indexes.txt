@@ -1,0 +1,44 @@
+
+PLAY [Run a SQL file] **********************************************************
+
+TASK [Ask each server if it is a replica] **************************************
+ok: [pg1]
+ok: [pg3]
+ok: [pg2]
+
+TASK [Run sql/measure/jsonb-indexes.sql] ***************************************
+skipping: [pg2]
+skipping: [pg3]
+ok: [pg1]
+
+TASK [Output] ******************************************************************
+skipping: [pg2]
+skipping: [pg3]
+ok: [pg1] => {
+    "msg": [
+        "NOTICE:  index \"i\" does not exist, skipping",
+        " rows_searched | table_size ",
+        "---------------+------------",
+        "       1006320 | 178 MB",
+        "",
+        "           choice            | find_ms | rows_found | index_size | add_100k_rows_ms ",
+        "-----------------------------+---------+------------+------------+------------------",
+        " no index                    |   172.8 |        799 | -          |               90",
+        " GIN, default                |     1.0 |        799 | 4624 kB    |              529",
+        " GIN, jsonb_path_ops         |     1.1 |        799 | 2488 kB    |              304",
+        " partial B-tree, faults only |     0.7 |        799 | 136 kB     |              131",
+        "",
+        "NOTICE:  drop cascades to 4 other objects",
+        "DETAIL:  drop cascades to table jsonb_test.r",
+        "drop cascades to table jsonb_test.new",
+        "drop cascades to table jsonb_test.result",
+        "drop cascades to function jsonb_test.measure(integer,text,text,text)",
+        "exit code 0"
+    ]
+}
+
+PLAY RECAP *********************************************************************
+pg1                        : ok=3    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+pg3                        : ok=1    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+

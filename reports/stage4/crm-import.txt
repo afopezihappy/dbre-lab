@@ -1,0 +1,52 @@
+
+PLAY [Run a SQL file] **********************************************************
+
+TASK [Ask each server if it is a replica] **************************************
+ok: [pg1]
+ok: [pg3]
+ok: [pg2]
+
+TASK [Run sql/measure/crm-import.sql] ******************************************
+skipping: [pg2]
+skipping: [pg3]
+ok: [pg1]
+
+TASK [Output] ******************************************************************
+skipping: [pg2]
+skipping: [pg3]
+ok: [pg1] => {
+    "msg": [
+        "First load",
+        " added | changed | unchanged | rejected ",
+        "-------+---------+-----------+----------",
+        "     2 |       0 |         0 |        3",
+        "",
+        "Same file again: nothing may be added or changed",
+        " added | changed | unchanged | rejected ",
+        "-------+---------+-----------+----------",
+        "     0 |       0 |         2 |        3",
+        "",
+        "Newer file with one change",
+        " added | changed | unchanged | rejected ",
+        "-------+---------+-----------+----------",
+        "     0 |       1 |         1 |        3",
+        "",
+        " crm_id |            name             | site_id |       updated_at       ",
+        "--------+-----------------------------+---------+------------------------",
+        " C-001  | Sample Customer One Moved   |       4 | 2026-12-20 10:00:00+00",
+        " C-002  | Sample Customer Two Renamed |       2 | 2026-12-05 10:00:00+00",
+        "",
+        " line |                         raw                         |    reason    ",
+        "------+-----------------------------------------------------+--------------",
+        "    4 | C-003,Sample Customer Three,77,2026-12-01T10:00:00Z | unknown site",
+        "    5 | C-004,3,2026-12-01T10:00:00Z                        | no name",
+        "    6 | C-005,Sample Customer Five,3,yesterday-ish          | bad date",
+        "exit code 0"
+    ]
+}
+
+PLAY RECAP *********************************************************************
+pg1                        : ok=3    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+pg3                        : ok=1    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+

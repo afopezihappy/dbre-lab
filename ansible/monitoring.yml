@@ -1,0 +1,309 @@
+# Exporters on every server, live data feed and canary on ops1, Prometheus, Alertmanager and Grafana on mon1.
+# Run after etcd.yml (names and certificate authority), db.yml, pgbouncer.yml, schema.yml and rds.yml.
+# Run it again after a restart of ops1: the two passwords of the feed exist only in memory there.
+#   ansible-playbook monitoring.yml
+#   ansible-playbook monitoring.yml --tags rules                     only mon1: rules and dashboards
+#   ansible-playbook monitoring.yml --tags rules -e limit_xid_age=1  an alert limit for a test
+- name: Every server
+  hosts: all
+  become: true
+  tasks:
+    - name: Create the user for the exporters
+      ansible.builtin.user: { name: monitor, system: true, shell: /sbin/nologin, create_home: false }
+    - name: Create folders
+      ansible.builtin.file: { path: "{{ item.path }}", state: directory, group: monitor, mode: "{{ item.mode }}" }
+      loop:
+        - { path: /etc/monitoring, mode: "0750" }
+        - { path: /etc/monitoring/certs.d, mode: "0750" }
+        - { path: /var/lib/node_exporter, mode: "0775" }
+    - name: Install this server's certificate
+      ansible.builtin.copy:
+        src: "{{ pki_src }}/{{ inventory_hostname }}.{{ item }}"
+        dest: "/etc/monitoring/server.{{ item }}"
+        group: monitor
+        mode: "0640"
+      loop: [crt, key]
+      no_log: true
+    - name: Exporters answer only over TLS and only to a lab certificate
+      ansible.builtin.copy:
+        dest: /etc/monitoring/web.yml
+        group: monitor
+        mode: "0640"
+        content: |
+          tls_server_config:
+            cert_file: /etc/monitoring/server.crt
+            key_file: /etc/monitoring/server.key
+            client_auth_type: RequireAndVerifyClientCert
+            client_ca_file: /etc/pki/dbre-lab-ca.crt
+    - name: Server metrics
+      ansible.builtin.include_tasks: tasks-services.yml
+      vars:
+        programs: [{ name: node_exporter, repo: prometheus/node_exporter, is: "{{ node_exporter }}" }]
+        services:
+          - name: node_exporter
+            about: Server metrics
+            run: >-
+              /usr/local/bin/node_exporter --web.listen-address={{ private_ip }}:9100 --web.config.file=/etc/monitoring/web.yml
+              --collector.textfile.directory=/var/lib/node_exporter
+    - name: Install the small programs
+      ansible.builtin.copy: { src: "mon/{{ item }}.sh", dest: "/usr/local/bin/{{ item }}", mode: "0755" }
+      loop: [host-metrics, lab-timer]
+    - name: Certificate dates and backup age, every 5 minutes
+      ansible.builtin.command: /usr/local/bin/lab-timer host-metrics 300 /usr/local/bin/host-metrics
+      register: timer
+      changed_when: "'changed' in timer.stdout"
+
+- name: Database servers
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Custom metrics
+      ansible.builtin.template: { src: queries.yml.j2, dest: /etc/monitoring/queries.yml, group: monitor, mode: "0640" }
+      register: queries
+    - name: PostgreSQL and PgBouncer metrics, both over the local socket without a password
+      ansible.builtin.include_tasks: tasks-services.yml
+      vars:
+        settings_changed: "{{ queries.changed }}"
+        programs:
+          - { name: postgres_exporter, repo: prometheus-community/postgres_exporter, is: "{{ postgres_exporter }}" }
+          - { name: pgbouncer_exporter, repo: prometheus-community/pgbouncer_exporter, is: "{{ pgbouncer_exporter }}" }
+        services:
+          - name: postgres_exporter
+            about: PostgreSQL metrics
+            env: ["DATA_SOURCE_NAME=host=/run/postgresql user=monitor dbname=telemetry sslmode=disable application_name=postgres_exporter"]
+            run: >-
+              /usr/local/bin/postgres_exporter --web.listen-address={{ private_ip }}:9187 --web.config.file=/etc/monitoring/web.yml
+              --config.file= --extend.query-path=/etc/monitoring/queries.yml
+          - name: pgbouncer_exporter
+            about: PgBouncer metrics
+            user: pgbouncer
+            run: >-
+              /usr/local/bin/pgbouncer_exporter --web.listen-address={{ private_ip }}:9127 --web.config.file=/etc/monitoring/web.yml
+              "--pgBouncer.connectionString=postgres://pgbouncer@/pgbouncer?host=/run/pgbouncer&port=6432&sslmode=disable"
+
+- name: One-time passwords for the canary and the live feed
+  hosts: ops
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Look for the ones in use
+      ansible.builtin.stat: { path: /run/lab-feed.env }
+      register: in_use
+    - name: Create new ones in memory
+      ansible.builtin.set_fact:
+        canary_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+        feed_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+      when: not in_use.stat.exists or renew | default(false) | bool
+      no_log: true
+- name: Set them on the primary
+  hosts: db
+  become: true
+  gather_facts: false
+  vars:
+    ops_server: "{{ hostvars[groups['ops'][0]] }}"
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Set them
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1
+        stdin: |
+          ALTER ROLE canary PASSWORD '{{ ops_server.canary_password }}';
+          ALTER ROLE live_feed PASSWORD '{{ ops_server.feed_password }}';
+      when: recovery.stdout == 'f' and ops_server.canary_password is defined
+      no_log: true
+
+- name: Operations server
+  hosts: ops
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Keep them in /run, which is memory and never disk
+      ansible.builtin.copy:
+        dest: /run/lab-feed.env
+        mode: "0600"
+        content: |
+          CANARY_PASSWORD={{ canary_password }}
+          SIM_PASSWORD={{ feed_password }}
+      when: canary_password is defined
+      register: passwords
+      no_log: true
+    - name: Folders
+      ansible.builtin.file: { path: "{{ item }}", state: directory, owner: monitor, mode: "0755" }
+      loop: [/usr/local/lib/simulator, /var/lib/simulator]
+    - name: Programs
+      ansible.builtin.copy: { src: "{{ item.src }}", dest: "{{ item.dest }}", mode: "{{ item.mode }}" }
+      loop:
+        - { src: ../simulator/simulator.py, dest: /usr/local/lib/simulator/simulator.py, mode: "0644" }
+        - { src: ../simulator/pvdaq_system10_2015-06.csv.gz, dest: /usr/local/lib/simulator/pvdaq_system10_2015-06.csv.gz, mode: "0644" }
+        - { src: mon/canary.py, dest: /usr/local/bin/lab-canary, mode: "0755" }
+        - { src: mon/rds-token.sh, dest: /usr/local/bin/rds-token, mode: "0755" }
+      register: copied
+    - name: Install the RDS metrics program for this lab's database
+      ansible.builtin.copy: { content: "{{ lookup('ansible.builtin.file', 'mon/rds-metrics.py', rstrip=False) | replace('dbre-lab', project) }}", dest: /usr/local/bin/rds-metrics, mode: "0755" }
+    - name: Custom metrics
+      ansible.builtin.template: { src: queries.yml.j2, dest: /etc/monitoring/queries.yml, group: monitor, mode: "0640" }
+      register: queries
+    - name: RDS metrics, live data feed and canary
+      ansible.builtin.include_tasks: tasks-services.yml
+      vars:
+        settings_changed: "{{ queries.changed or copied.changed or passwords.changed }}"
+        programs: [{ name: postgres_exporter, repo: prometheus-community/postgres_exporter, is: "{{ postgres_exporter }}" }]
+        services:
+          - name: postgres_exporter
+            about: PostgreSQL metrics of RDS
+            env: ["DATA_SOURCE_USER=lab_monitor"]
+            # The login is a token that lives 15 minutes, so the exporter starts again with a new one
+            # every 14. Without that, a lost connection could not be opened again.
+            extra:
+              - RuntimeDirectory=postgres_exporter
+              - RuntimeDirectoryMode=0700
+              - ExecStartPre=+/usr/local/bin/rds-token
+              - EnvironmentFile=-/run/postgres_exporter/env
+              - RuntimeMaxSec=840
+            run: >-
+              /usr/local/bin/postgres_exporter --web.listen-address={{ private_ip }}:9187 --web.config.file=/etc/monitoring/web.yml
+              --config.file= --extend.query-path=/etc/monitoring/queries.yml
+              "--datasource.uri={{ rds_host }}:5432/app?sslmode=verify-full&sslrootcert=/etc/pki/rds-ca.pem&connect_timeout=5&application_name=postgres_exporter"
+          - name: lab-canary
+            about: Writes one row a second and measures it
+            extra: [EnvironmentFile=/run/lab-feed.env]
+            run: /usr/local/bin/lab-canary
+          - name: simulator-live
+            about: Live telemetry, one reading per device every 5 seconds
+            env: [SIM_USER=live_feed]
+            extra: [EnvironmentFile=/run/lab-feed.env]
+            run: /usr/bin/python3 -u /usr/local/lib/simulator/simulator.py replay --seconds 31536000
+    - name: RDS numbers from CloudWatch, every minute
+      ansible.builtin.command: /usr/local/bin/lab-timer rds-metrics 60 /usr/local/bin/rds-metrics
+      register: timer
+      changed_when: "'changed' in timer.stdout"
+
+- name: Monitoring server
+  hosts: mon
+  become: true
+  gather_facts: false
+  tags: rules
+  tasks:
+    - name: Folders
+      ansible.builtin.file: { path: "{{ item }}", state: directory, owner: "{{ 'monitor' if '/var/' in item else 'root' }}", mode: "0755" }
+      loop: [/etc/prometheus, /etc/alertmanager, /var/lib/prometheus, /var/lib/alertmanager, /etc/grafana-lab, /etc/grafana-lab/dashboards]
+    - name: Trust the Grafana signing key
+      ansible.builtin.rpm_key: { key: https://rpm.grafana.com/gpg.key }
+    - name: Grafana repository
+      ansible.builtin.yum_repository:
+        name: grafana
+        description: Grafana
+        baseurl: https://rpm.grafana.com
+        gpgcheck: true
+        gpgkey: https://rpm.grafana.com/gpg.key
+    - name: Install Grafana and the AWS client
+      ansible.builtin.dnf: { name: ["grafana-{{ grafana_version }}", awscli2] }
+    - name: Programs first, because they check the settings below
+      ansible.builtin.include_tasks: tasks-services.yml
+      vars:
+        programs:
+          - { name: prometheus, repo: prometheus/prometheus, is: "{{ prometheus }}" }
+          - { name: alertmanager, repo: prometheus/alertmanager, is: "{{ alertmanager }}" }
+        services: []
+    - name: What to collect
+      ansible.builtin.template: { src: prometheus.yml.j2, dest: /etc/prometheus/prometheus.yml, mode: "0644" }
+      register: settings
+    - name: Alert rules, checked before they are used
+      ansible.builtin.template:
+        src: ../monitoring/rules.yml.j2
+        dest: /etc/prometheus/rules.yml
+        mode: "0644"
+        variable_start_string: "[["
+        variable_end_string: "]]"
+        validate: "/opt/prometheus-{{ prometheus.version }}.linux-amd64/promtool check rules %s"
+      register: rules
+    - name: Alert routing, checked before it is used
+      ansible.builtin.template:
+        src: alertmanager.yml.j2
+        dest: /etc/alertmanager/alertmanager.yml
+        mode: "0644"
+        validate: "/opt/alertmanager-{{ alertmanager.version }}.linux-amd64/amtool check-config %s"
+      register: routing
+    - name: Results of the recovery drills, for the backup dashboard
+      ansible.builtin.copy: { src: ../monitoring/drills.prom, dest: /var/lib/node_exporter/drills.prom, mode: "0644" }
+    - name: Prometheus and Alertmanager, reachable only from this server
+      ansible.builtin.include_tasks: tasks-services.yml
+      vars:
+        programs: []
+        services:
+          - name: prometheus
+            about: Collects metrics and checks the alert rules
+            run: >-
+              /usr/local/bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/var/lib/prometheus
+              --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=8GB --web.listen-address=127.0.0.1:9090
+          - name: alertmanager
+            about: Sends the alerts
+            run: >-
+              /usr/local/bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/var/lib/alertmanager
+              --web.listen-address=127.0.0.1:9093 --cluster.listen-address=
+    - name: Load new settings without a restart
+      ansible.builtin.systemd_service: { name: "{{ item.name }}", state: reloaded }
+      loop:
+        - { name: prometheus, new: "{{ settings.changed or rules.changed }}" }
+        - { name: alertmanager, new: "{{ routing.changed }}" }
+      when: item.new
+    - name: Grafana settings. Only this server can reach it, and visitors can look but not change
+      ansible.builtin.copy:
+        dest: /etc/grafana/grafana.ini
+        group: grafana
+        mode: "0640"
+        content: |
+          [server]
+          http_addr = 127.0.0.1
+          http_port = 3000
+          [paths]
+          provisioning = /etc/grafana-lab/provisioning
+          [auth]
+          disable_login_form = true
+          [auth.anonymous]
+          enabled = true
+          org_role = Viewer
+          [security]
+          disable_initial_admin_creation = true
+          [analytics]
+          reporting_enabled = false
+          check_for_updates = false
+          check_for_plugin_updates = false
+          [dashboards]
+          default_home_dashboard_path = /etc/grafana-lab/dashboards/1-fleet.json
+      notify: Restart Grafana
+    - name: Folders for its files
+      ansible.builtin.file: { path: "/etc/grafana-lab/provisioning/{{ item }}", state: directory, mode: "0755" }
+      loop: [datasources, dashboards]
+    - name: Data source and dashboard folder
+      ansible.builtin.copy: { dest: "/etc/grafana-lab/provisioning/{{ item.file }}", content: "{{ item.content }}", mode: "0644" }
+      loop:
+        - file: datasources/prometheus.yml
+          content: |
+            apiVersion: 1
+            datasources:
+              - { name: Prometheus, uid: prometheus, type: prometheus, access: proxy, url: "http://127.0.0.1:9090", isDefault: true, jsonData: { timeInterval: 15s } }
+        - file: dashboards/lab.yml
+          content: |
+            apiVersion: 1
+            providers:
+              - { name: dbre-lab, folder: dbre-lab, type: file, allowUiUpdates: false, updateIntervalSeconds: 10, options: { path: /etc/grafana-lab/dashboards } }
+      loop_control: { label: "{{ item.file }}" }
+      notify: Restart Grafana
+    - name: Copy the dashboards
+      ansible.builtin.copy: { src: ../monitoring/dashboards/, dest: /etc/grafana-lab/dashboards/, mode: "0644" }
+    - name: Start Grafana
+      ansible.builtin.systemd_service: { name: grafana-server, state: started, enabled: true }
+    - name: Install the heartbeat
+      ansible.builtin.copy: { content: "{{ lookup('ansible.builtin.file', 'mon/heartbeat.sh', rstrip=False) | replace('dbre-lab', project) }}", dest: /usr/local/bin/heartbeat, mode: "0755" }
+    - name: Tell CloudWatch every minute that Prometheus works
+      ansible.builtin.command: /usr/local/bin/lab-timer heartbeat 60 /usr/local/bin/heartbeat
+      register: timer
+      changed_when: "'changed' in timer.stdout"
+  handlers:
+    - name: Restart Grafana
+      ansible.builtin.systemd_service: { name: grafana-server, state: restarted }

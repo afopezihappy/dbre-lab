@@ -1,0 +1,16 @@
+.env
+.venv/
+reports/*.md
+reports/*.json
+reports/*.log
+__pycache__/
+.pytest_cache/
+.terraform/
+*.tfstate*
+*.tfplan
+*.tfvars
+*.pem
+*.key
+backend.hcl
+.lab/
+.DS_Store

@@ -1,0 +1,40 @@
+# Both ends of the replication from RDS to the cluster. Changes nothing.
+#   ansible-playbook replication-status.yml
+- name: Publisher, RDS
+  hosts: ops
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Slot
+      ansible.builtin.command:
+        cmd: /usr/local/bin/rds-sql master
+        stdin: |
+          \pset footer off
+          SELECT slot_name, active, wal_status, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS wal_kept,
+            pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) AS not_confirmed FROM pg_replication_slots;
+      register: slot
+      changed_when: false
+    - name: Show it
+      ansible.builtin.debug:
+        var: slot.stdout_lines
+- name: Subscriber, the cluster
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Subscription and last errors
+      ansible.builtin.shell: |
+        [ "$(sudo -u postgres psql -XAtc 'SELECT pg_is_in_recovery()')" = f ] || exit 0
+        cd / && sudo -u postgres psql -X -d telemetry -P footer=off \
+          -c "SELECT s.subname, s.subenabled, st.pid IS NOT NULL AS running, st.latest_end_time, x.apply_error_count
+              FROM pg_subscription s LEFT JOIN pg_stat_subscription st ON st.subid = s.oid AND st.relid IS NULL
+              LEFT JOIN pg_stat_subscription_stats x ON x.subid = s.oid"
+        log=$(sudo -u postgres psql -XAtc "SELECT current_setting('data_directory') || '/' || pg_current_logfile()")
+        grep -E 'logical replication|replication slot|CONTEXT:  processing remote' "$log" | tail -4 | cut -c1-240
+      register: sub
+      changed_when: false
+      failed_when: sub.rc != 0 and sub.stdout == ''
+    - name: Show it
+      ansible.builtin.debug:
+        var: sub.stdout_lines
+      when: sub.stdout != ''

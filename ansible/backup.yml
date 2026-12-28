@@ -1,0 +1,92 @@
+# pgBackRest to S3. Run after db.yml. A second run must report changed=0.
+- name: pgBackRest on every database server
+  hosts: db
+  become: true
+  tasks:
+    - name: Create its folders
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: postgres
+        group: postgres
+        mode: "0750"
+      loop: [/etc/pgbackrest, /var/log/pgbackrest, /var/spool/pgbackrest]
+    - name: Write its settings
+      ansible.builtin.template:
+        src: pgbackrest.conf.j2
+        dest: /etc/pgbackrest/pgbackrest.conf
+        group: postgres
+        mode: "0640"
+      notify: Restart pgBackRest
+    - name: Install the backup script
+      ansible.builtin.copy:
+        src: pg-backup.sh
+        dest: /usr/local/bin/pg-backup
+        mode: "0755"
+    - name: Install the services
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        mode: "0644"
+      loop: [pgbackrest.service, pg-backup.service, pg-backup.timer]
+      notify: Restart pgBackRest
+    - name: Start the server and the timer
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+        daemon_reload: true
+      loop: [pgbackrest.service, pg-backup.timer]
+  handlers:
+    - name: Restart pgBackRest
+      ansible.builtin.systemd_service:
+        name: pgbackrest
+        state: restarted
+
+- name: Turn on archiving, on whichever server is primary
+  hosts: db
+  become: true
+  become_user: postgres
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Prepare the bucket and turn on archiving
+      when: recovery.stdout == 'f'
+      block:
+        - name: Look for the backup area
+          ansible.builtin.command: pgbackrest --stanza={{ stanza }} --output=json --log-level-console=error info
+          register: info
+          changed_when: false
+        - name: Create it
+          ansible.builtin.command: pgbackrest --stanza={{ stanza }} stanza-create
+          when: (info.stdout | from_json | length == 0) or (info.stdout | from_json)[0].status.code == 1
+          changed_when: true
+        - name: Read the cluster settings
+          ansible.builtin.command: /usr/local/bin/pctl show-config
+          register: dcs
+          changed_when: false
+        - name: Send every WAL file to the bucket, at least once a minute
+          ansible.builtin.command:
+            argv:
+              - /usr/local/bin/pctl
+              - edit-config
+              - --force
+              - -s
+              - "postgresql.parameters.archive_command={{ archive_command }}"
+              - -s
+              - postgresql.parameters.archive_timeout=60s
+          when: (dcs.stdout | from_yaml).postgresql.parameters.archive_command != archive_command
+          changed_when: true
+        - name: Wait until PostgreSQL uses it
+          ansible.builtin.command: psql -XAtc "SHOW archive_command"
+          register: live
+          until: live.stdout == archive_command
+          retries: 15
+          delay: 2
+          changed_when: false
+        - name: Send one WAL file and wait for it to arrive
+          ansible.builtin.command: pgbackrest --stanza={{ stanza }} check
+          changed_when: false

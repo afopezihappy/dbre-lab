@@ -1,0 +1,26 @@
+# NEVER RUN YET: this repository has no remote. The same commands run on a laptop: pipeline/check.py and pipeline/test.sh.
+# Stops at the checks. The release stays a manual step (scripts/release.sh), because it needs access to the servers.
+name: migrations
+on:
+  pull_request:
+    paths: ["sql/migrations/**", "pipeline/**", "simulation/**"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git branch -f main origin/main
+      - run: docker build -t dbre-lab/patroni-timescaledb:16 docker/patroni
+      - run: pip install psycopg2-binary
+      - name: Check every new migration
+        run: |
+          for file in $(git diff --name-only --diff-filter=A main -- sql/migrations); do
+            python3 pipeline/check.py "$file" || failed=1
+          done
+          exit ${failed:-0}
+      - name: Edited migrations are refused
+        run: test -z "$(git diff --name-only --diff-filter=MDR main -- sql/migrations)"

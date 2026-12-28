@@ -1,0 +1,26 @@
+# Shows the longest pauses between stored writes in the longest drill run.
+#   ansible-playbook drill-gaps.yml
+- name: Pauses in the longest run
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the pauses
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -X
+        stdin: |
+          WITH pick AS (SELECT run FROM failover_drill GROUP BY run ORDER BY count(*) DESC LIMIT 1),
+          steps AS (SELECT n, server, at, at - lag(at) OVER (ORDER BY n) AS pause,
+                           lag(server) OVER (ORDER BY n) AS before
+                    FROM failover_drill JOIN pick USING (run))
+          SELECT to_char(at, 'HH24:MI:SS') AS resumed_at, round(extract(epoch FROM pause), 1) AS seconds,
+                 before AS server_before, server AS server_after
+          FROM steps WHERE pause IS NOT NULL ORDER BY pause DESC LIMIT 5;
+          SELECT run, count(*) AS stored, max(n) AS attempts FROM failover_drill GROUP BY run ORDER BY 2 DESC LIMIT 1;
+      register: gaps
+      changed_when: false
+      run_once: true
+    - name: Show them
+      ansible.builtin.debug:
+        var: gaps.stdout_lines
+      run_once: true

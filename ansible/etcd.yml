@@ -1,0 +1,90 @@
+# Prepares every server, then builds etcd. A second run must report changed=0.
+- name: Every server
+  hosts: all
+  become: true
+  tasks:
+    - name: Set the server name
+      ansible.builtin.hostname:
+        name: "{{ inventory_hostname }}"
+    - name: List all lab servers by name
+      ansible.builtin.blockinfile:
+        path: /etc/hosts
+        marker: "# {mark} dbre-lab"
+        block: |
+          {% for h in groups['all'] | sort %}
+          {{ hostvars[h].private_ip }} {{ h }}
+          {% endfor %}
+    - name: Trust the lab certificate authority
+      ansible.builtin.copy:
+        src: "{{ pki_src }}/ca.crt"
+        dest: /etc/pki/dbre-lab-ca.crt
+        mode: "0644"
+
+- name: etcd, the record of who is primary
+  hosts: etcd
+  become: true
+  tasks:
+    - name: Create the etcd user
+      ansible.builtin.user:
+        name: etcd
+        system: true
+        home: /var/lib/etcd
+        shell: /sbin/nologin
+        create_home: false
+    - name: Create etcd folders
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: etcd
+        group: etcd
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /var/lib/etcd, mode: "0700" }
+        - { path: /etc/etcd, mode: "0750" }
+    - name: Download etcd and check its checksum
+      ansible.builtin.get_url:
+        url: "https://github.com/etcd-io/etcd/releases/download/v{{ etcd_version }}/etcd-v{{ etcd_version }}-linux-amd64.tar.gz"
+        dest: "/opt/etcd-v{{ etcd_version }}.tar.gz"
+        checksum: "sha256:{{ etcd_sha256 }}"
+        mode: "0644"
+    - name: Unpack etcd
+      ansible.builtin.unarchive:
+        src: "/opt/etcd-v{{ etcd_version }}.tar.gz"
+        dest: /opt
+        remote_src: true
+        owner: root
+        group: root
+        creates: "/opt/etcd-v{{ etcd_version }}-linux-amd64/etcd"
+    - name: Install the etcd programs
+      ansible.builtin.copy:
+        src: "/opt/etcd-v{{ etcd_version }}-linux-amd64/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        remote_src: true
+        mode: "0755"
+      loop: [etcd, etcdctl]
+    - name: Install this member's certificate
+      ansible.builtin.copy:
+        src: "{{ pki_src }}/{{ inventory_hostname }}.{{ item }}"
+        dest: "/etc/etcd/server.{{ item }}"
+        owner: etcd
+        group: etcd
+        mode: "0600"
+      loop: [crt, key]
+      no_log: true
+    - name: Write etcd settings
+      ansible.builtin.template:
+        src: etcd.env.j2
+        dest: /etc/etcd/etcd.env
+        group: etcd
+        mode: "0640"
+    - name: Install the etcd service
+      ansible.builtin.copy:
+        src: etcd.service
+        dest: /etc/systemd/system/etcd.service
+        mode: "0644"
+    - name: Start etcd on all three together
+      ansible.builtin.systemd_service:
+        name: etcd
+        state: started
+        enabled: true
+        daemon_reload: true

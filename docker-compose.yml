@@ -1,0 +1,116 @@
+name: dbre-lab
+
+x-etcd: &etcd
+  image: quay.io/coreos/etcd:v3.6.18@sha256:e7cdad1d740f7bc56a7a7e74fcb25a69da77cf73794d9c196023c9d848fc084f
+  restart: unless-stopped
+  networks: [dbre]
+
+x-etcd-env: &etcd-env
+  ETCD_DATA_DIR: /etcd-data
+  ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
+  ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+  ETCD_INITIAL_CLUSTER: etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+  ETCD_INITIAL_CLUSTER_STATE: new
+  ETCD_INITIAL_CLUSTER_TOKEN: dbre-lab
+
+x-pg: &pg
+  build: ./docker/patroni
+  image: dbre-lab/patroni-timescaledb:16
+  # No automatic restart: a killed node must stay down until the drill restarts
+  # it, otherwise it could return before the failover is measured.
+  restart: "no"
+  depends_on: [etcd1, etcd2, etcd3]
+  stop_grace_period: 30s
+  networks: [dbre]
+
+x-pg-env: &pg-env
+  PATRONI_SUPERUSER_USERNAME: postgres
+  PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
+  PATRONI_REPLICATION_USERNAME: replicator
+  PATRONI_REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?set in .env}
+
+services:
+  etcd1:
+    <<: *etcd
+    container_name: etcd1
+    hostname: etcd1
+    environment:
+      <<: *etcd-env
+      ETCD_NAME: etcd1
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd1:2380
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd1:2379
+    volumes: [etcd1-data:/etcd-data]
+  etcd2:
+    <<: *etcd
+    container_name: etcd2
+    hostname: etcd2
+    environment:
+      <<: *etcd-env
+      ETCD_NAME: etcd2
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd2:2380
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd2:2379
+    volumes: [etcd2-data:/etcd-data]
+  etcd3:
+    <<: *etcd
+    container_name: etcd3
+    hostname: etcd3
+    environment:
+      <<: *etcd-env
+      ETCD_NAME: etcd3
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd3:2380
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd3:2379
+    volumes: [etcd3-data:/etcd-data]
+
+  pg1:
+    <<: *pg
+    container_name: pg1
+    hostname: pg1
+    environment:
+      <<: *pg-env
+      PATRONI_NAME: pg1
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg1:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg1:5432
+    volumes: [pg1-data:/var/lib/postgresql/data]
+  pg2:
+    <<: *pg
+    container_name: pg2
+    hostname: pg2
+    environment:
+      <<: *pg-env
+      PATRONI_NAME: pg2
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg2:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg2:5432
+    volumes: [pg2-data:/var/lib/postgresql/data]
+  pg3:
+    <<: *pg
+    container_name: pg3
+    hostname: pg3
+    environment:
+      <<: *pg-env
+      PATRONI_NAME: pg3
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg3:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg3:5432
+    volumes: [pg3-data:/var/lib/postgresql/data]
+
+  haproxy:
+    image: haproxy:3.2.29@sha256:c7c13243c8cc6793365e823506234e8d03857faa12eef4bedc1ae0cfc0da81a8
+    container_name: haproxy
+    restart: unless-stopped
+    depends_on: [pg1, pg2, pg3]
+    volumes: [./docker/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro]
+    ports:
+      - "127.0.0.1:15000:5000"   # read-write (current primary)
+      - "127.0.0.1:15001:5001"   # read-only (replicas)
+      - "127.0.0.1:17000:7000"   # HAProxy stats page
+    networks: [dbre]
+
+networks:
+  dbre:
+
+volumes:
+  etcd1-data:
+  etcd2-data:
+  etcd3-data:
+  pg1-data:
+  pg2-data:
+  pg3-data:

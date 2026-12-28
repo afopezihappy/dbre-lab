@@ -1,0 +1,47 @@
+# Connection overload test: 200 clients against max_connections=100, direct and through PgBouncer.
+#   ansible-playbook pool-test.yml -e client=etcd3
+- name: One-time password for this run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Create it in memory
+      ansible.builtin.set_fact:
+        drill_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+      no_log: true
+
+- name: Set it on whichever server is primary
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Set the password
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1
+        stdin: "ALTER ROLE drill PASSWORD '{{ hostvars.localhost.drill_password }}';"
+      when: recovery.stdout == 'f'
+      changed_when: true
+      no_log: true
+
+- name: Run the test
+  hosts: "{{ client }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Copy the test
+      ansible.builtin.copy:
+        src: ../scripts/pool-test.py
+        dest: /usr/local/bin/pool-test.py
+        mode: "0755"
+    - name: 200 clients
+      ansible.builtin.command: python3 /usr/local/bin/pool-test.py {{ groups['db'] | sort | join(',') }} 200 15
+      environment:
+        DRILL_PASSWORD: "{{ hostvars.localhost.drill_password }}"
+      register: result
+      changed_when: false
+    - name: Result
+      ansible.builtin.debug:
+        var: result.stdout_lines

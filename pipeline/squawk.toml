@@ -1,0 +1,10 @@
+pg_version = "16"
+excluded_rules = [
+  # The role "migrator" has lock_timeout = 500ms for every migration (sql/roles.sql).
+  "require-lock-timeout", "require-timeout-settings",
+  # Hypertables refuse CONCURRENTLY. The load test measures the block instead.
+  "require-concurrent-index-creation",
+  # Flyway never runs a file twice.
+  "prefer-robust-stmts",
+  "prefer-bigint-over-int", "prefer-bigint-over-smallint", "prefer-text-field", "prefer-identity",
+]

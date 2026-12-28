@@ -1,0 +1,197 @@
+# RDS side and replication: ops1, roles, migrations on RDS, then the subscription on the cluster.
+#   ansible-playbook rds.yml                 everything
+#   ansible-playbook rds.yml --tags tools    only the programs, while RDS is still being created
+#   ansible-playbook rds.yml --tags migrate  only new migrations. Run schema.yml first, always
+#   ansible-playbook rds.yml --tags compare  only compare both sides
+# The tables already hold the same rows on both sides. The playbook proves that first and then
+# subscribes without a first copy. The replication password is new on every run and is stored
+# only inside the subscription.
+- name: Operations server
+  hosts: ops
+  become: true
+  tags: tools
+  vars:
+    pgdg: https://download.postgresql.org/pub/repos/yum
+  tasks:
+    - name: Trust the PostgreSQL signing key
+      ansible.builtin.rpm_key:
+        key: "{{ pgdg }}/keys/PGDG-RPM-GPG-KEY-RHEL"
+    - name: Add the PostgreSQL repositories
+      ansible.builtin.yum_repository:
+        name: "{{ item.name }}"
+        description: "{{ item.name }}"
+        baseurl: "{{ pgdg }}/{{ item.dir }}/redhat/rhel-9-x86_64"
+        gpgcheck: true
+        gpgkey: "{{ pgdg }}/keys/PGDG-RPM-GPG-KEY-RHEL"
+      loop:
+        - { name: pgdg16, dir: "16" }
+        - { name: pgdg-common, dir: common }
+    - name: Install the client tools
+      ansible.builtin.dnf:
+        name: ["postgresql16-{{ pg_version }}", awscli2, python3-psycopg2]
+    - name: Address of the database, no secret values
+      ansible.builtin.copy:
+        dest: /etc/rds-lab.conf
+        mode: "0644"
+        content: |
+          RDS_HOST={{ rds_host }}
+          RDS_PROXY={{ rds_proxy }}
+          RDS_SECRET='{{ rds_master_secret }}'
+    - name: Install the SQL command and the WAL maker for drill D10
+      ansible.builtin.copy:
+        src: "{{ item }}.sh"
+        dest: "/usr/local/bin/{{ item }}"
+        mode: "0755"
+      loop: [rds-sql, make-wal]
+
+- name: AWS certificate list, on every server that connects to RDS
+  hosts: ops:db
+  become: true
+  gather_facts: false
+  tags: tools
+  tasks:
+    - name: Install it
+      ansible.builtin.get_url:
+        url: https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem
+        dest: /etc/pki/rds-ca.pem
+        mode: "0644"
+
+- name: Roles and migrations on RDS
+  hosts: ops
+  tags: migrate
+  become: true
+  gather_facts: false
+  vars:
+    lab: "{{ playbook_dir }}/../.lab"
+    socket: "{{ lab }}/flyway-rds.sock"
+    tunnel: ssh -i {{ lab }}/id_ed25519 {{ ansible_ssh_common_args }} -S {{ socket }}
+  tasks:
+    - name: Create the roles
+      ansible.builtin.command:
+        cmd: /usr/local/bin/rds-sql master -q
+        stdin: "{{ lookup('ansible.builtin.file', '../sql/rds/roles.sql') }}"
+      changed_when: false
+    - name: Get a login token for the migrations
+      ansible.builtin.command: aws rds generate-db-auth-token --region us-east-1 --hostname {{ rds_host }} --port 5432 --username lab_migrator
+      register: token
+      changed_when: false
+      no_log: true
+    - name: Migrate
+      block:
+        - name: Open the tunnel
+          ansible.builtin.shell: "{{ tunnel }} -M -f -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15433:{{ rds_host }}:5432 ec2-user@{{ ansible_host }} >/dev/null 2>&1"
+          delegate_to: localhost
+          become: false
+          changed_when: false
+        - name: Fetch the certificate list for Flyway
+          ansible.builtin.get_url:
+            url: https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem
+            dest: "{{ lab }}/rds-ca.pem"
+            mode: "0644"
+          delegate_to: localhost
+          become: false
+        - name: Run Flyway
+          ansible.builtin.command: >-
+            docker run --rm --add-host {{ rds_host }}:host-gateway -e FLYWAY_PASSWORD
+            -v {{ playbook_dir }}/../sql/rds:/flyway/sql:ro -v {{ lab }}/rds-ca.pem:/ca.pem:ro
+            {{ flyway_image }}
+            -url=jdbc:postgresql://{{ rds_host }}:15433/app?sslmode=verify-full&sslrootcert=/ca.pem
+            -user=lab_migrator -schemas=flyway -connectRetries=5 migrate
+          environment:
+            FLYWAY_PASSWORD: "{{ token.stdout }}"
+          delegate_to: localhost
+          become: false
+          register: flyway
+          changed_when: "'Successfully applied' in flyway.stdout"
+      always:
+        - name: Close the tunnel
+          ansible.builtin.shell: "{{ tunnel }} -O exit ec2-user@{{ ansible_host }} 2>/dev/null"
+          delegate_to: localhost
+          become: false
+          changed_when: false
+          failed_when: false
+    - name: Result
+      ansible.builtin.debug:
+        msg: "{{ flyway.stdout_lines | select('search', 'Migrating|Success|up to date') | list }}"
+
+- name: Compare both sides
+  hosts: ops:db
+  tags: compare
+  become: true
+  gather_facts: false
+  vars:
+    # One fingerprint per table, so both sides can be compared without moving the rows.
+    fingerprint: |
+      SELECT 'sites', count(*), md5(string_agg(t::text, ',' ORDER BY site_id)) FROM app.sites t
+      UNION ALL SELECT 'device_models', count(*), md5(string_agg(t::text, ',' ORDER BY model_id)) FROM app.device_models t
+      UNION ALL SELECT 'devices', count(*), md5(string_agg(t::text, ',' ORDER BY device_id)) FROM app.devices t ORDER BY 1;
+  tasks:
+    - name: Which database server is the primary
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+      when: inventory_hostname in groups['db']
+    - name: Fingerprint
+      ansible.builtin.command:
+        cmd: "{{ '/usr/local/bin/rds-sql lab_app -At' if inventory_hostname in groups['ops'] else 'sudo -u postgres psql -XAt -d telemetry' }}"
+        stdin: "{{ fingerprint }}"
+      register: rows
+      changed_when: false
+      when: inventory_hostname in groups['ops'] or recovery.stdout == 'f'
+    - name: Show it
+      ansible.builtin.debug:
+        var: rows.stdout_lines
+      when: rows is not skipped
+    - name: Look for the subscription
+      ansible.builtin.command: sudo -u postgres psql -XAtd telemetry -c "SELECT count(*) FROM pg_subscription WHERE subname = 'app_reference'"
+      register: subscription
+      changed_when: false
+      when: inventory_hostname in groups['db'] and recovery.stdout == 'f'
+
+- name: Password for the replication login
+  hosts: ops
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Create it in memory
+      ansible.builtin.set_fact:
+        replication_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+      no_log: true
+    - name: Set it on RDS
+      ansible.builtin.command:
+        cmd: /usr/local/bin/rds-sql master -q
+        stdin: "ALTER ROLE lab_replicator PASSWORD '{{ replication_password }}';"
+      changed_when: false
+      no_log: true
+
+- name: Subscription on the cluster
+  hosts: db
+  become: true
+  gather_facts: false
+  vars:
+    ops_server: "{{ hostvars[groups['ops'][0]] }}"
+    publisher: host={{ rds_host }} dbname=app user=lab_replicator password={{ ops_server.replication_password }} sslmode=verify-full sslrootcert=/etc/pki/rds-ca.pem connect_timeout=5 keepalives_idle=5 keepalives_interval=2 keepalives_count=3
+  tasks:
+    - name: On the primary only
+      when: recovery.stdout == 'f'
+      block:
+        - name: Both sides must hold the same rows before the first subscription
+          ansible.builtin.assert:
+            that: rows.stdout == ops_server.rows.stdout
+            fail_msg: The tables differ. Subscribe with a first copy instead.
+          when: subscription.stdout == '0'
+        - name: Subscribe
+          ansible.builtin.command:
+            cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -d telemetry
+            stdin: >-
+              CREATE SUBSCRIPTION app_reference CONNECTION '{{ publisher }}'
+              PUBLICATION app_reference WITH (copy_data = false);
+          when: subscription.stdout == '0'
+          no_log: true
+        - name: Or only renew the password
+          ansible.builtin.command:
+            cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -d telemetry
+            stdin: ALTER SUBSCRIPTION app_reference CONNECTION '{{ publisher }}';
+          when: subscription.stdout != '0'
+          changed_when: false
+          no_log: true

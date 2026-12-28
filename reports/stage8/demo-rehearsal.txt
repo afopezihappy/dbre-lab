@@ -1,0 +1,88 @@
+
+[1m=== 1. The platform: three database servers, one primary   (0:00)[0m
+| Member | Host | Role         | State     | TL | Receive LSN | Lag | Replay LSN | Lag |
+| pg1    | pg1  | Replica      | streaming | 19 |   5/80000E8 |   0 |  5/80000E8 |   0 |
+| pg2    | pg2  | Leader       | running   | 19 |             |     |            |     |
+| pg3    | pg3  | Sync Standby | streaming | 19 |   5/80000E8 |   0 |  5/80000E8 |   0 |
+
+[1m=== 2. Break it: a site was offline for 5 days and sends everything   (0:02)[0m
+ devices_wrong | hours_wrong | made_kwh | shown_kwh 
+---------------+-------------+----------+-----------
+             0 |           0 |    764.2 |     764.2
+
+INSERT 0 71890
+every refresh job finished without an error
+ hypertable_name | looks_back 
+-----------------+------------
+ readings_5m     | 3 days
+ readings_1h     | 3 days
+
+
+[1m=== 3. Find it: compare the totals with the raw readings   (0:03)[0m
+ devices_wrong | hours_wrong | made_kwh | shown_kwh 
+---------------+-------------+----------+-----------
+            10 |         490 |   1002.8 |     904.0
+
+
+[1m=== 4. Fix it: a second refresh policy   (0:04)[0m
+SELECT add_continuous_aggregate_policy('telemetry.readings_5m',
+  start_offset => INTERVAL '80 days', end_offset => INTERVAL '3 days', schedule_interval => INTERVAL '1 hour',
+  initial_start => date_trunc('hour', now()) + INTERVAL '65 minutes');
+SELECT add_continuous_aggregate_policy('telemetry.readings_1h',
+  start_offset => INTERVAL '80 days', end_offset => INTERVAL '3 days', schedule_interval => INTERVAL '1 hour',
+  initial_start => date_trunc('hour', now()) + INTERVAL '75 minutes');
+3600 hourly totals older than 90 days
+every refresh job finished without an error
+ devices_wrong | hours_wrong | made_kwh | shown_kwh 
+---------------+-------------+----------+-----------
+             0 |           0 |   1002.8 |    1002.8
+
+3600 hourly totals older than 90 days
+
+[1m=== 5. The obvious fix, stopped before production   (0:04)[0m
+DROP MATERIALIZED VIEW telemetry.readings_1h;
+DROP MATERIALIZED VIEW telemetry.readings_5m;
+CREATE MATERIALIZED VIEW telemetry.readings_5m
+CREATE MATERIALIZED VIEW telemetry.readings_1h
+CHECK rebuild_totals.sql
+  files  ok
+  lint   REFUSED
+           - ban-drop-view dropping a view may break existing clients
+           - ban-drop-view dropping a view may break existing clients
+           database: 1152690 readings, 4799 hourly totals whose readings are deleted
+           migration: applied, 3 tries, 8.0 s with the starts of Flyway
+           device writes: longest 515 ms, normally up to 11 ms, 192 done
+           dashboard reads: longest 617 ms, normally up to 23 ms, 157 done
+  load   REFUSED
+           - 4799 of 4799 old hourly totals are lost
+RESULT rebuild_totals.sql: REFUSED
+
+[1m=== 6. On AWS: cut the power of the primary while a client writes   (0:36)[0m
+| Member | Host | Role         | State     | TL | Receive LSN | Lag | Replay LSN | Lag |
+| pg1    | pg1  | Replica      | streaming | 19 |   5/803E560 |   0 |  5/803E560 |   0 |
+| pg2    | pg2  | Leader       | running   | 19 |             |     |            |     |
+| pg3    | pg3  | Sync Standby | streaming | 19 |   5/803E560 |   0 |  5/803E560 |   0 |
+the power of pg2 goes off 20 seconds after the writes start
+    "writer.stdout_lines": [
+        "02:55:47.899 writing to 10.80.11.182",
+        "02:56:10.716 first error of this kind: SSL SYSCALL error: Connection timed out",
+        "02:56:12.943 first error of this kind: could not make a writable connection to server \"pg3:5432\"",
+        "02:56:35.228 writing to 10.80.12.124",
+        "attempts=106 confirmed=95 failed=11",
+        "longest gap without a confirmed write: 28.2 s (02:56:07.066 to 02:56:35.228)",
+        "confirmed but missing afterwards: 0",
+        "stored but never confirmed: 0"
+| Member | Host | Role         | State     | TL | Receive LSN | Lag | Replay LSN | Lag |
+| pg1    | pg1  | Sync Standby | streaming | 20 |   5/9110C50 |   0 |  5/9110C50 |   0 |
+| pg3    | pg3  | Leader       | running   | 20 |             |     |            |     |
+
+[1m=== 7. Still correct: the totals on AWS   (2:10)[0m
+        "    at    |      who      | hours_wrong | raw_kwh | shown_kwh | off_percent ",
+        " 02:57:22 | sites 1 to 10 |           0 | 10812.6 |   10812.6 |         0.0",
+        " job_id | hypertable_name | looks_back | last_run_status | finished ",
+        "   1003 | readings_5m     | 3 days     | Success         | 02:55:44",
+        "   1004 | readings_1h     | 3 days     | Success         | 02:40:42",
+        "   1039 | readings_5m     | 80 days    | Success         | 02:05:00",
+        "   1040 | readings_1h     | 80 days    | Success         | 02:15:00",
+
+[1m=== END   (2:23)[0m

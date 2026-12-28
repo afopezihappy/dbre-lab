@@ -1,0 +1,43 @@
+changed: [pg3]
+enabled by 06:07:35
+PLAY [Run a script on ops1]
+TASK [Run scripts/d10-catchup.sh]
+TASK [Output]
+ok: [ops1] => {
+    "msg": [
+        "06:07:38 active=t status=extended MB behind=2442",
+        "06:07:40 active=t status=extended MB behind=2442",
+        "06:07:42 active=t status=extended MB behind=2442",
+        "06:07:43 active=t status=extended MB behind=2442",
+        "06:07:45 active=t status=extended MB behind=2442",
+        "06:07:47 active=t status=extended MB behind=2442",
+        "06:07:48 active=t status=extended MB behind=2442",
+        "06:07:50 active=t status=extended MB behind=2442",
+        "06:07:52 active=t status=extended MB behind=2442",
+        "06:07:53 active=t status=extended MB behind=2442",
+        "06:07:55 active=t status=extended MB behind=2442",
+        "06:07:57 active=t status=extended MB behind=2442",
+        "06:07:58 active=t status=extended MB behind=2442",
+        "06:08:00 active=t status=extended MB behind=2442",
+        "06:08:02 active=t status=extended MB behind=2442",
+        "06:08:04 active=t status=extended MB behind=2442",
+        "06:08:06 active=t status=extended MB behind=65",
+        "06:08:07 active=t status=reserved MB behind=0",
+        "exit code 0"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+PLAY [Run a script on ops1]
+TASK [Run scripts/d8-copy-back.sh]
+TASK [Output]
+ok: [ops1] => {
+    "msg": [
+        "after: 5000|62d66b9ea70e4a7eba71bba295e79b4a",
+        "slots on the restored copy: 0",
+        "exit code 0"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+06:08:13

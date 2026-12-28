@@ -1,0 +1,43 @@
+# Used by monitoring.yml: programs from a release page, then services. Needs "programs" and "services".
+- name: Download and check the checksum
+  ansible.builtin.get_url:
+    url: "https://github.com/{{ item.repo }}/releases/download/v{{ item.is.version }}/{{ item.name }}-{{ item.is.version }}.linux-amd64.tar.gz"
+    dest: "/opt/{{ item.name }}-{{ item.is.version }}.tar.gz"
+    checksum: "sha256:{{ item.is.sha256 }}"
+    mode: "0644"
+  loop: "{{ programs }}"
+  loop_control: { label: "{{ item.name }}" }
+- name: Unpack
+  ansible.builtin.unarchive:
+    src: "/opt/{{ item.name }}-{{ item.is.version }}.tar.gz"
+    dest: /opt
+    remote_src: true
+    owner: root
+    group: root
+    creates: "/opt/{{ item.name }}-{{ item.is.version }}.linux-amd64/{{ item.name }}"
+  loop: "{{ programs }}"
+  loop_control: { label: "{{ item.name }}" }
+- name: Install
+  ansible.builtin.copy:
+    src: "/opt/{{ item.name }}-{{ item.is.version }}.linux-amd64/{{ item.name }}"
+    dest: "/usr/local/bin/{{ item.name }}"
+    remote_src: true
+    mode: "0755"
+  loop: "{{ programs }}"
+  loop_control: { label: "{{ item.name }}" }
+- name: Describe the services
+  ansible.builtin.template:
+    src: lab-service.j2
+    dest: "/etc/systemd/system/{{ item.name }}.service"
+    mode: "0644"
+  loop: "{{ services }}"
+  loop_control: { label: "{{ item.name }}" }
+  register: described
+- name: Start them, and restart those that changed
+  ansible.builtin.systemd_service:
+    name: "{{ item.item.name }}"
+    state: "{{ 'restarted' if item.changed or settings_changed | default(false) else 'started' }}"
+    enabled: true
+    daemon_reload: true
+  loop: "{{ described.results }}"
+  loop_control: { label: "{{ item.item.name }}" }

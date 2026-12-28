@@ -1,0 +1,85 @@
+# Creates the telemetry database and roles, then runs the Flyway migrations.
+#   ansible-playbook schema.yml
+#   ansible-playbook schema.yml -e target=12        stops at version 12
+# Flyway runs in a container on this computer and reaches the primary through the SSH tunnel.
+# The migrator password is new on every run, lives in memory only, and is never shown.
+- name: Find the primary
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Group the servers by role
+      ansible.builtin.group_by:
+        key: "{{ 'now_primary' if recovery.stdout == 'f' else 'now_replica' }}"
+      changed_when: false
+
+- name: Database, roles and migrations
+  hosts: now_primary
+  become: true
+  gather_facts: false
+  vars:
+    lab: "{{ playbook_dir }}/../.lab"
+    socket: "{{ lab }}/flyway.sock"
+    tunnel: ssh -i {{ lab }}/id_ed25519 {{ ansible_ssh_common_args }} -S {{ socket }}
+  tasks:
+    - name: Look for the database
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT 1 FROM pg_database WHERE datname = 'telemetry'"
+      register: found
+      changed_when: false
+    - name: Create it
+      ansible.builtin.command: sudo -u postgres psql -XAtc "CREATE DATABASE telemetry"
+      when: found.stdout != '1'
+    - name: Create the roles and extensions
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -d telemetry
+        stdin: "{{ lookup('ansible.builtin.file', '../sql/roles.sql') }}"
+      changed_when: false
+    - name: Choose a password in memory
+      ansible.builtin.set_fact:
+        migrator_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+      no_log: true
+    - name: Set it
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1
+        stdin: "ALTER ROLE migrator PASSWORD '{{ migrator_password }}';"
+      changed_when: false
+      no_log: true
+    - name: Migrate
+      block:
+        - name: Open the tunnel
+          ansible.builtin.shell: "{{ tunnel }} -M -f -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15432:127.0.0.1:5432 ec2-user@{{ ansible_host }} >/dev/null 2>&1"
+          delegate_to: localhost
+          become: false
+          changed_when: false
+        - name: Run Flyway
+          ansible.builtin.command: >-
+            docker run --rm --add-host {{ inventory_hostname }}:host-gateway -e FLYWAY_PASSWORD
+            -v {{ playbook_dir }}/../sql/migrations:/flyway/sql:ro -v {{ pki_src }}/ca.crt:/ca.crt:ro
+            {{ flyway_image }}
+            -url=jdbc:postgresql://{{ inventory_hostname }}:15432/telemetry?sslmode=verify-full&sslrootcert=/ca.crt
+            -user=migrator -schemas=flyway -connectRetries=5 -target={{ target | default('latest') }} migrate
+          environment:
+            FLYWAY_PASSWORD: "{{ migrator_password }}"
+          delegate_to: localhost
+          become: false
+          register: flyway
+          # Only a lock that was not free is worth another try. PostgreSQL has undone the whole file then.
+          until: flyway.rc == 0 or 'due to lock timeout' not in flyway.stdout + flyway.stderr
+          retries: 20
+          delay: 2
+          failed_when: flyway.rc != 0
+          changed_when: "'Successfully applied' in flyway.stdout"
+      always:
+        - name: Close the tunnel
+          ansible.builtin.shell: "{{ tunnel }} -O exit ec2-user@{{ ansible_host }} 2>/dev/null"
+          delegate_to: localhost
+          become: false
+          changed_when: false
+          failed_when: false
+    - name: Result
+      ansible.builtin.debug:
+        msg: "{{ flyway.stdout_lines | select('search', 'Migrating|Success|up to date') | list }}"

@@ -1,0 +1,59 @@
+# Checks that PgBouncer lets clients tell a primary from a standby. Run it after a failover too:
+# PgBouncer on a new primary must not remember that it was a replica.
+- name: One-time password for this run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Create it in memory
+      ansible.builtin.set_fact:
+        test_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+      no_log: true
+
+- name: Find the primary and set the password
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+      failed_when: false
+    - name: Set it
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -Xq -v ON_ERROR_STOP=1
+        stdin: "ALTER ROLE simulator PASSWORD '{{ hostvars.localhost.test_password }}';"
+      changed_when: false
+      no_log: true
+      when: recovery.stdout | default('') == 'f'
+
+- name: Each server asks its own PgBouncer (the network lets no database server reach another one's)
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: The right kind of client gets in, the other kind is refused
+      ansible.builtin.shell: |
+        ask() { psql -XAt "host={{ inventory_hostname }} port=6432 dbname=telemetry user=simulator sslmode=verify-full sslrootcert=/etc/pki/dbre-lab-ca.crt connect_timeout=2 target_session_attrs=$1" -c "SELECT 1" 2>&1; }
+        good={{ 'read-write' if recovery.stdout == 'f' else 'standby' }}
+        bad={{ 'standby' if recovery.stdout == 'f' else 'read-write' }}
+        for i in $(seq 5); do  # a replica may need a moment to replay the new password
+          a=$(ask $good); b=$(ask $bad)
+          if [ "$a" = 1 ] && echo "$b" | grep -qE 'read-only|not in hot standby'; then echo "PASS: accepts $good, refuses $bad"; exit 0; fi
+          sleep 1
+        done
+        echo "FAIL: $good got '$a', $bad got '$b'"; exit 1
+      environment:
+        PGPASSWORD: "{{ hostvars.localhost.test_password }}"
+        PATH: "/usr/pgsql-16/bin:/usr/bin:/bin"
+      register: found
+      changed_when: false
+      failed_when: false
+      when: recovery.stdout | default('') in ['t', 'f']
+    - name: Result
+      ansible.builtin.debug:
+        msg: "{{ found.stdout }}"
+    - name: Must pass
+      ansible.builtin.assert:
+        that: found.rc == 0
+        quiet: true

@@ -1,0 +1,96 @@
+PLAY [Operations server]
+PLAY [AWS certificate list, on every server that connects to RDS]
+PLAY [Roles and migrations on RDS]
+TASK [Create the roles]
+TASK [Get a login token for the migrations]
+TASK [Open the tunnel]
+ok: [ops1 -> localhost]
+TASK [Fetch the certificate list for Flyway]
+ok: [ops1 -> localhost]
+TASK [Run Flyway]
+changed: [ops1 -> localhost]
+TASK [Close the tunnel]
+ok: [ops1 -> localhost]
+TASK [Result]
+ok: [ops1] => {
+    "msg": [
+        "Successfully validated 5 migrations (execution time 00:00.278s)",
+        "Migrating schema \"flyway\" to version \"4 - device firmware\"",
+        "Successfully applied 1 migration to schema \"flyway\", now at version v4 (execution time 00:00.618s)"
+    ]
+}
+PLAY [Compare both sides]
+PLAY [Password for the replication login]
+PLAY [Subscription on the cluster]
+PLAY RECAP
+ops1                       : ok=7    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+PLAY [Run a script on ops1]
+TASK [Run scripts/d9-writes.sh]
+TASK [Output]
+ok: [ops1] => {
+    "msg": [
+        "05:48:35 three devices and one site changed on RDS",
+        "exit code 0"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+PLAY [Publisher, RDS]
+TASK [Slot]
+TASK [Show it]
+ok: [ops1] => {
+    "slot.stdout_lines": [
+        "   slot_name   | active | wal_status |  wal_kept  | not_confirmed ",
+        "---------------+--------+------------+------------+---------------",
+        " app_reference | f      | reserved   | 8456 bytes | 1984 bytes"
+    ]
+}
+PLAY [Subscriber, the cluster]
+TASK [Subscription and last errors]
+TASK [Show it]
+ok: [pg3] => {
+    "sub.stdout_lines": [
+        "    subname    | subenabled | running | latest_end_time | apply_error_count ",
+        "---------------+------------+---------+-----------------+-------------------",
+        " app_reference | t          | f       |                 |                 7",
+        "",
+        "2026-12-26 05:48:50.063 UTC [12183] LOG:  logical replication apply worker for subscription \"app_reference\" has started",
+        "2026-12-26 05:48:50.114 UTC [12183] ERROR:  logical replication target relation \"app.devices\" is missing replicated column: \"firmware\"",
+        "2026-12-26 05:48:50.114 UTC [12183] CONTEXT:  processing remote data for replication origin \"pg_90142\" during message type \"UPDATE\" in transaction 2327, finished at 0/28003198",
+        "2026-12-26 05:48:50.115 UTC [2175] LOG:  background worker \"logical replication worker\" (PID 12183) exited with exit code 1"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg1                        : ok=1    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+pg3                        : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+PLAY [Operations server]
+PLAY [AWS certificate list, on every server that connects to RDS]
+PLAY [Roles and migrations on RDS]
+PLAY [Compare both sides]
+TASK [Which database server is the primary]
+TASK [Fingerprint]
+TASK [Show it]
+ok: [ops1] => {
+    "rows.stdout_lines": [
+        "device_models|2|d2c8335fbda9a4464425ce06f00d1f7e",
+        "devices|100|7adea2a031894715ef49cf62838379f8",
+        "sites|10|b243d74da6f9a047950a16492f34bc3e"
+    ]
+}
+ok: [pg3] => {
+    "rows.stdout_lines": [
+        "device_models|2|d2c8335fbda9a4464425ce06f00d1f7e",
+        "devices|100|b8bf1dd4b7d6f760988b94bae1bda3fc",
+        "sites|10|785ab023ec50ed5a72e7382e341685a2"
+    ]
+}
+TASK [Look for the subscription]
+PLAY [Password for the replication login]
+PLAY [Subscription on the cluster]
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+pg1                        : ok=1    changed=0    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0   
+pg3                        : ok=4    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   

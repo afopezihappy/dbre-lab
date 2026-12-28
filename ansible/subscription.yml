@@ -1,0 +1,89 @@
+# Stops, starts or rebuilds the subscription on whichever server is primary.
+#   ansible-playbook subscription.yml -e do=disable
+#   ansible-playbook subscription.yml -e do=enable
+#   ansible-playbook subscription.yml -e do=rebuild     after RDS dropped the slot
+#     with -e even_if_usable=yes: also if the slot still works, for example after a restore of the cluster
+# rebuild empties the copied tables and copies them again. Foreign keys from other tables point
+# at them, so TRUNCATE is refused; the rows are deleted with key checks off and checked afterwards.
+- name: Subscription
+  hosts: db
+  become: true
+  gather_facts: false
+  vars:
+    sql:
+      disable: ALTER SUBSCRIPTION app_reference DISABLE;
+      enable: ALTER SUBSCRIPTION app_reference ENABLE;
+      rebuild: |
+        \set ON_ERROR_STOP on
+        SELECT subconninfo AS conn FROM pg_subscription WHERE subname = 'app_reference' \gset
+        ALTER SUBSCRIPTION app_reference DISABLE;
+        ALTER SUBSCRIPTION app_reference SET (slot_name = NONE);
+        DROP SUBSCRIPTION app_reference;
+        BEGIN;
+        SET LOCAL session_replication_role = replica;
+        DELETE FROM app.devices;
+        DELETE FROM app.sites;
+        DELETE FROM app.device_models;
+        DO $$ BEGIN IF to_regclass('app.failover_drill') IS NOT NULL THEN DELETE FROM app.failover_drill; END IF; END $$; -- drill D7
+        COMMIT;
+        CREATE SUBSCRIPTION app_reference CONNECTION :'conn' PUBLICATION app_reference WITH (copy_data = true);
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: A rebuild is only for a slot that is gone, so look at it first
+      ansible.builtin.command: /usr/local/bin/rds-sql master -At -c "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'app_reference' AND wal_status IS DISTINCT FROM 'lost'"
+      delegate_to: "{{ groups['ops'][0] }}"
+      register: usable
+      changed_when: false
+      when: do == 'rebuild' and recovery.stdout == 'f'
+    - name: Stop if the slot is still usable, before anything is deleted
+      ansible.builtin.fail:
+        msg: "The slot still works. Use do=enable. Nothing was changed."
+      when: usable is not skipped and usable.stdout != '0' and even_if_usable | default('no') != 'yes'
+    - name: Otherwise let go of the working slot
+      ansible.builtin.command: sudo -u postgres psql -Xq -d telemetry -c "ALTER SUBSCRIPTION app_reference DISABLE"
+      changed_when: true
+      when: usable is not skipped and usable.stdout != '0'
+    - name: Remove the old slot on RDS first, the new one has the same name
+      ansible.builtin.command: /usr/local/bin/rds-sql master -At -c "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'app_reference'"
+      delegate_to: "{{ groups['ops'][0] }}"
+      register: dropped
+      until: dropped.rc == 0 # the old worker may need a second to leave the slot
+      retries: 10
+      delay: 1
+      when: do == 'rebuild' and recovery.stdout == 'f'
+      changed_when: true
+    - name: "Do it: {{ do }}"
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -Xq -d telemetry
+        stdin: "{{ sql[do] }}"
+      when: recovery.stdout == 'f'
+      changed_when: true
+      no_log: "{{ do == 'rebuild' }}"
+    - name: After a rebuild, wait until every table is copied
+      ansible.builtin.command: sudo -u postgres psql -XAt -d telemetry -c "SELECT count(*) FROM pg_subscription_rel WHERE srsubstate <> 'r'"
+      register: copying
+      until: copying.stdout == '0'
+      retries: 30
+      delay: 1
+      changed_when: false
+      when: do == 'rebuild' and recovery.stdout == 'f'
+    - name: And check that no reference points at a missing row
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -XAt -d telemetry
+        stdin: |
+          SELECT 'devices ' || count(*) FROM app.devices;
+          SELECT 'devices without site or model ' || count(*) FROM app.devices d
+            WHERE NOT EXISTS (SELECT FROM app.sites s WHERE s.site_id = d.site_id)
+               OR NOT EXISTS (SELECT FROM app.device_models m WHERE m.model_id = d.model_id);
+          SELECT 'outages without device ' || count(*) FROM app.outages o WHERE NOT EXISTS (SELECT FROM app.devices d WHERE d.device_id = o.device_id);
+          SELECT 'customers without site ' || count(*) FROM app.customers c WHERE NOT EXISTS (SELECT FROM app.sites s WHERE s.site_id = c.site_id);
+      register: check
+      changed_when: false
+      when: do == 'rebuild' and recovery.stdout == 'f'
+    - name: Show it
+      ansible.builtin.debug:
+        var: check.stdout_lines
+      when: check is not skipped

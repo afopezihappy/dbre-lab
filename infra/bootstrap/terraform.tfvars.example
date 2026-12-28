@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (ignored by Git) and fill in. No passwords or keys go here.
+# project = "<name>"   only for a second lab, the default is dbre-lab
+aws_profile = "<admin profile>"
+admin_user  = "<IAM user that may assume the lab roles>"
+account_id  = "<12-digit account ID>"
+alert_email = "<address for budget alarms>"

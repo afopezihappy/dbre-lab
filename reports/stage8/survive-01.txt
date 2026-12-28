@@ -1,0 +1,5 @@
+PASS  servers in the cluster: 3
+PASS  primary: 1
+PASS  synchronous replica: 1
+PASS  PgBouncer tests passed: 3
+RESULT: PASS

@@ -1,0 +1,134 @@
+PLAY [Find the primary]
+TASK [Ask each server if it is a replica]
+TASK [Group the servers by role]
+PLAY [Database, roles and migrations]
+TASK [Look for the database]
+TASK [Create it]
+TASK [Create the roles and extensions]
+TASK [Choose a password in memory]
+TASK [Set it]
+TASK [Open the tunnel]
+ok: [pg3 -> localhost]
+TASK [Run Flyway]
+changed: [pg3 -> localhost]
+TASK [Close the tunnel]
+ok: [pg3 -> localhost]
+TASK [Result]
+ok: [pg3] => {
+    "msg": [
+        "Successfully validated 10 migrations (execution time 00:00.266s)",
+        "Migrating schema \"flyway\" to version \"9 - device warranty\"",
+        "Successfully applied 1 migration to schema \"flyway\", now at version v9 (execution time 00:00.419s)"
+    ]
+}
+PLAY RECAP
+pg1                        : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg2                        : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg3                        : ok=10   changed=1    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+PLAY [Run a script on ops1]
+TASK [Run scripts/d9-writes.sh]
+TASK [Output]
+ok: [ops1] => {
+    "msg": [
+        "05:58:41 three devices and one site changed on RDS",
+        "exit code 0"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+PLAY [Operations server]
+PLAY [AWS certificate list, on every server that connects to RDS]
+PLAY [Roles and migrations on RDS]
+TASK [Create the roles]
+TASK [Get a login token for the migrations]
+TASK [Open the tunnel]
+ok: [ops1 -> localhost]
+TASK [Fetch the certificate list for Flyway]
+ok: [ops1 -> localhost]
+TASK [Run Flyway]
+changed: [ops1 -> localhost]
+TASK [Close the tunnel]
+ok: [ops1 -> localhost]
+TASK [Result]
+ok: [ops1] => {
+    "msg": [
+        "Successfully validated 6 migrations (execution time 00:00.284s)",
+        "Migrating schema \"flyway\" to version \"5 - device warranty\"",
+        "Successfully applied 1 migration to schema \"flyway\", now at version v5 (execution time 00:00.398s)"
+    ]
+}
+PLAY [Compare both sides]
+PLAY [Password for the replication login]
+PLAY [Subscription on the cluster]
+PLAY RECAP
+ops1                       : ok=7    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+PLAY [Run a script on ops1]
+TASK [Run scripts/d9-writes.sh]
+TASK [Output]
+ok: [ops1] => {
+    "msg": [
+        "05:58:55 three devices and one site changed on RDS",
+        "exit code 0"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+PLAY [Publisher, RDS]
+TASK [Slot]
+TASK [Show it]
+ok: [ops1] => {
+    "slot.stdout_lines": [
+        "   slot_name   | active | wal_status |  wal_kept  | not_confirmed ",
+        "---------------+--------+------------+------------+---------------",
+        " app_reference | t      | reserved   | 7168 bytes | 0 bytes"
+    ]
+}
+PLAY [Subscriber, the cluster]
+TASK [Subscription and last errors]
+TASK [Show it]
+ok: [pg3] => {
+    "sub.stdout_lines": [
+        "    subname    | subenabled | running |        latest_end_time        | apply_error_count ",
+        "---------------+------------+---------+-------------------------------+-------------------",
+        " app_reference | t          | t       | 2026-12-26 05:58:55.790562+00 |                19",
+        "",
+        "2026-12-26 05:49:50.165 UTC [12479] ERROR:  logical replication target relation \"app.devices\" is missing replicated column: \"firmware\"",
+        "2026-12-26 05:49:50.165 UTC [12479] CONTEXT:  processing remote data for replication origin \"pg_90142\" during message type \"UPDATE\" in transaction 2327, finished at 0/28003198",
+        "2026-12-26 05:49:50.167 UTC [2175] LOG:  background worker \"logical replication worker\" (PID 12479) exited with exit code 1",
+        "2026-12-26 05:49:55.120 UTC [12484] LOG:  logical replication apply worker for subscription \"app_reference\" has started"
+    ]
+}
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+pg1                        : ok=1    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+pg3                        : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+PLAY [Operations server]
+PLAY [AWS certificate list, on every server that connects to RDS]
+PLAY [Roles and migrations on RDS]
+PLAY [Compare both sides]
+TASK [Which database server is the primary]
+TASK [Fingerprint]
+TASK [Show it]
+ok: [ops1] => {
+    "rows.stdout_lines": [
+        "device_models|2|d2c8335fbda9a4464425ce06f00d1f7e",
+        "devices|100|ef639e24162b15f8337ddd169df6926a",
+        "sites|10|63ecfd829ff1af960f673f833eba2140"
+    ]
+}
+ok: [pg3] => {
+    "rows.stdout_lines": [
+        "device_models|2|d2c8335fbda9a4464425ce06f00d1f7e",
+        "devices|100|ef639e24162b15f8337ddd169df6926a",
+        "sites|10|63ecfd829ff1af960f673f833eba2140"
+    ]
+}
+TASK [Look for the subscription]
+PLAY [Password for the replication login]
+PLAY [Subscription on the cluster]
+PLAY RECAP
+ops1                       : ok=2    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+pg1                        : ok=1    changed=0    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0   
+pg2                        : ok=1    changed=0    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0   
+pg3                        : ok=4    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   

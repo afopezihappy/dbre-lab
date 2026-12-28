@@ -1,0 +1,3 @@
+totals older than 90 days, readings deleted: 4799
+after a refresh from now() - interval '80 days'  : 4799
+after a refresh from NULL                        : 0

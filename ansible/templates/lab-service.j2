@@ -1,0 +1,27 @@
+[Unit]
+Description={{ item.about }}
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User={{ item.user | default('monitor') }}
+SupplementaryGroups=monitor
+{% for line in item.env | default([]) %}
+Environment="{{ line }}"
+{% endfor %}
+{% for line in item.extra | default([]) %}
+{{ line }}
+{% endfor %}
+ExecStart={{ item.run }}
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+# tmpfs shows an empty /home. With "true" the PostgreSQL client gets "permission denied" when it looks
+# for a client certificate there, and gives up.
+ProtectHome=tmpfs
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,149 @@
+# Custom metrics, read by postgres_exporter. Metric name = block name + column name.
+# lab_statements shows only data commands. pg_stat_statements also keeps the text of ALTER ROLE,
+# which can contain a password, and that must never reach a dashboard.
+lab_slot:
+  query: |
+    SELECT slot_name, slot_type, active::int AS active, (wal_status = 'lost')::int AS lost,
+           coalesce(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn), 0) AS kept_bytes
+    FROM pg_replication_slots WHERE NOT pg_is_in_recovery()
+  metrics:
+    - slot_name: { usage: LABEL }
+    - slot_type: { usage: LABEL }
+    - active: { usage: GAUGE, description: 1 when a subscriber or replica is connected }
+    - lost: { usage: GAUGE, description: 1 when needed WAL is gone and the copy must start again }
+    - kept_bytes: { usage: GAUGE, description: WAL kept for this slot }
+lab_activity:
+  query: |
+    SELECT count(*) AS connections,
+           current_setting('max_connections')::int AS max_connections,
+           count(*) FILTER (WHERE state = 'active') AS active,
+           count(*) FILTER (WHERE cardinality(pg_blocking_pids(pid)) > 0) AS blocked,
+           coalesce(max(extract(epoch FROM now() - query_start)) FILTER (WHERE state = 'active' AND pid <> pg_backend_pid()), 0) AS longest_query_seconds,
+           coalesce(max(extract(epoch FROM now() - state_change)) FILTER (WHERE state LIKE 'idle in transaction%'), 0) AS longest_idle_in_transaction_seconds
+    FROM pg_stat_activity WHERE backend_type = 'client backend'
+  metrics:
+    - connections: { usage: GAUGE }
+    - max_connections: { usage: GAUGE }
+    - active: { usage: GAUGE }
+    - blocked: { usage: GAUGE, description: sessions that wait for a lock }
+    - longest_query_seconds: { usage: GAUGE }
+    - longest_idle_in_transaction_seconds: { usage: GAUGE }
+lab_xid:
+  query: SELECT datname AS database, age(datfrozenxid) AS age FROM pg_database WHERE datallowconn
+  metrics:
+    - database: { usage: LABEL }
+    - age: { usage: GAUGE, description: transactions since the oldest frozen row. The hard limit is about 2.1 billion }
+lab_statements:
+  cache_seconds: 30
+  query: |
+    SELECT queryid::text AS id, left(regexp_replace(query, '\s+', ' ', 'g'), 80) AS statement,
+           sum(total_exec_time) / 1000 AS seconds_total, sum(calls) AS calls_total
+    FROM pg_stat_statements WHERE query ~* '^\s*(select|insert|update|delete|merge|with|copy)\y'
+    GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 15
+  metrics:
+    - id: { usage: LABEL }
+    - statement: { usage: LABEL }
+    - seconds_total: { usage: COUNTER }
+    - calls_total: { usage: COUNTER }
+lab_index:
+  cache_seconds: 60
+  query: |
+    SELECT count(*) FILTER (WHERE s.idx_scan = 0 AND NOT i.indisunique) AS unused,
+           count(*) FILTER (WHERE NOT i.indisvalid) AS invalid, coalesce(sum(pg_relation_size(i.indexrelid)), 0) AS bytes
+    FROM pg_index i JOIN pg_stat_user_indexes s USING (indexrelid)
+  metrics:
+    - unused: { usage: GAUGE }
+    - invalid: { usage: GAUGE }
+    - bytes: { usage: GAUGE }
+{% if inventory_hostname in groups['db'] %}
+lab_replica:
+  query: |
+    SELECT application_name AS replica, (sync_state IN ('sync', 'quorum'))::int AS sync,
+           coalesce(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn), 0) AS behind_bytes,
+           coalesce(extract(epoch FROM replay_lag), 0) AS behind_seconds
+    FROM pg_stat_replication WHERE application_name LIKE 'pg%' AND NOT pg_is_in_recovery()
+  metrics:
+    - replica: { usage: LABEL }
+    - sync: { usage: GAUGE }
+    - behind_bytes: { usage: GAUGE }
+    - behind_seconds: { usage: GAUGE }
+lab_subscription:
+  query: |
+    SELECT s.subname AS subscription, s.subenabled::int AS enabled, (max(a.pid) IS NOT NULL)::int AS running,
+           coalesce(extract(epoch FROM now() - max(a.latest_end_time)), -1) AS last_message_age_seconds,
+           max(e.apply_error_count) AS errors_total
+    FROM (SELECT oid, subname, subenabled FROM pg_subscription) s
+    LEFT JOIN pg_stat_subscription a ON a.subid = s.oid LEFT JOIN pg_stat_subscription_stats e ON e.subid = s.oid
+    WHERE NOT pg_is_in_recovery() GROUP BY 1, 2
+  metrics:
+    - subscription: { usage: LABEL }
+    - enabled: { usage: GAUGE }
+    - running: { usage: GAUGE }
+    - last_message_age_seconds: { usage: GAUGE }
+    - errors_total: { usage: COUNTER }
+lab_telemetry:
+  query: |
+    SELECT sum(received) AS received_total, sum(stored) AS stored_total,
+           extract(epoch FROM now() - max(last_ts)) AS newest_age_seconds,
+           count(*) FILTER (WHERE last_ts < now() - interval '1 minute') AS quiet_devices, count(*) AS devices
+    FROM telemetry.ingest_checkpoint WHERE NOT pg_is_in_recovery() HAVING count(*) > 0
+  metrics:
+    - received_total: { usage: COUNTER }
+    - stored_total: { usage: COUNTER }
+    - newest_age_seconds: { usage: GAUGE }
+    - quiet_devices: { usage: GAUGE }
+    - devices: { usage: GAUGE }
+lab_chunks:
+  cache_seconds: 60
+  query: |
+    SELECT h.hypertable_name AS hypertable, h.num_chunks AS total,
+           (SELECT count(*) FROM timescaledb_information.chunks c WHERE c.hypertable_name = h.hypertable_name AND c.is_compressed) AS compressed,
+           hypertable_size(format('%I.%I', h.hypertable_schema, h.hypertable_name)::regclass) AS bytes,
+           coalesce(s.before_compression_total_bytes, 0) AS before_bytes, coalesce(s.after_compression_total_bytes, 0) AS after_bytes
+    FROM timescaledb_information.hypertables h
+    LEFT JOIN LATERAL hypertable_compression_stats(format('%I.%I', h.hypertable_schema, h.hypertable_name)::regclass) s ON true
+    WHERE h.hypertable_schema = 'telemetry' AND NOT pg_is_in_recovery()
+  metrics:
+    - hypertable: { usage: LABEL }
+    - total: { usage: GAUGE }
+    - compressed: { usage: GAUGE }
+    - bytes: { usage: GAUGE }
+    - before_bytes: { usage: GAUGE }
+    - after_bytes: { usage: GAUGE }
+lab_job:
+  cache_seconds: 30
+  query: |
+    SELECT s.job_id::text AS job, coalesce(nullif(regexp_replace(j.application_name, '\s*\[.*$', ''), ''), j.proc_name)
+             || coalesce(' ' || coalesce(c.view_name, j.hypertable_name), '') AS name,
+           (s.last_run_status = 'Failed')::int AS failed, s.total_failures AS failures_total, s.total_runs AS runs_total,
+           coalesce(extract(epoch FROM now() - nullif(s.last_successful_finish, '-infinity')), -1) AS success_age_seconds
+    FROM timescaledb_information.job_stats s JOIN timescaledb_information.jobs j USING (job_id)
+    LEFT JOIN timescaledb_information.continuous_aggregates c ON c.materialization_hypertable_name = j.hypertable_name
+    WHERE NOT pg_is_in_recovery()
+  metrics:
+    - job: { usage: LABEL }
+    - name: { usage: LABEL }
+    - failed: { usage: GAUGE }
+    - failures_total: { usage: COUNTER }
+    - runs_total: { usage: COUNTER }
+    - success_age_seconds: { usage: GAUGE }
+# Takes about a second, so it runs every 5 minutes. A replica returns nothing.
+lab_totals:
+  cache_seconds: 300
+  query: |
+    SELECT sum(hours_wrong) AS hours_wrong, count(*) FILTER (WHERE hours_wrong > 0) AS devices_wrong, sum(readings_missing) AS readings_missing
+    FROM monitor.aggregate_gap() WHERE NOT pg_is_in_recovery() HAVING count(*) > 0
+  metrics:
+    - hours_wrong: { usage: GAUGE, description: hourly totals that do not match the raw readings }
+    - devices_wrong: { usage: GAUGE }
+    - readings_missing: { usage: GAUGE }
+lab_aggregate:
+  cache_seconds: 30
+  query: |
+    SELECT user_view_name AS name, extract(epoch FROM now() - _timescaledb_functions.to_timestamp(
+             _timescaledb_functions.cagg_watermark(mat_hypertable_id))) AS behind_seconds
+    FROM _timescaledb_catalog.continuous_agg WHERE NOT pg_is_in_recovery()
+  metrics:
+    - name: { usage: LABEL }
+    - behind_seconds: { usage: GAUGE }
+{% endif %}

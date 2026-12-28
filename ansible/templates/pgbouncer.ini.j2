@@ -1,0 +1,31 @@
+[databases]
+* = host=/run/postgresql port=5432
+
+[pgbouncer]
+listen_addr = {{ private_ip }},127.0.0.1
+listen_port = 6432
+unix_socket_dir = /run/pgbouncer
+pidfile = /run/pgbouncer/pgbouncer.pid
+logfile = /var/log/pgbouncer/pgbouncer.log
+pool_mode = transaction
+max_client_conn = 500
+default_pool_size = 20
+reserve_pool_size = 5
+max_prepared_statements = 200
+# Clients must use TLS and a password.
+client_tls_sslmode = require
+client_tls_cert_file = /etc/pgbouncer/server.crt
+client_tls_key_file = /etc/pgbouncer/server.key
+client_tls_protocols = secure
+auth_type = scram-sha-256
+# Passwords are looked up in PostgreSQL. The lookup user signs in over the local socket as the
+# operating system user, so there is no password file here.
+auth_user = pgbouncer
+auth_dbname = postgres
+auth_query = SELECT * FROM pgbouncer.get_auth($1)
+# Do not add in_hot_standby to track_extra_parameters. PgBouncer would remember it from the time as
+# a replica and, after a promotion, fail to set it and refuse every client. Clients that look for
+# the primary (target_session_attrs) ask the server instead.
+admin_users = pgbouncer
+# The metrics exporter's driver sends this setting and PgBouncer would refuse the connection.
+ignore_startup_parameters = extra_float_digits

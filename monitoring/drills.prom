@@ -1,0 +1,14 @@
+lab_drill_rpo_seconds{drill="D1 primary lost"} 0
+lab_drill_rpo_seconds{drill="D2 zone lost"} 0
+lab_drill_rpo_seconds{drill="D4 planned switchover"} 0
+lab_drill_rpo_seconds{drill="D5 dropped table"} 0
+lab_drill_rpo_seconds{drill="D6 all data lost"} 36.4
+lab_drill_rpo_seconds{drill="D7 RDS failover"} 0
+lab_drill_rpo_seconds{drill="D8 RDS restore"} 0
+lab_drill_rto_seconds{drill="D1 primary lost"} 32.5
+lab_drill_rto_seconds{drill="D2 zone lost"} 33.7
+lab_drill_rto_seconds{drill="D4 planned switchover"} 1.6
+lab_drill_rto_seconds{drill="D5 dropped table"} 15
+lab_drill_rto_seconds{drill="D6 all data lost"} 51
+lab_drill_rto_seconds{drill="D7 RDS failover"} 30.7
+lab_drill_rto_seconds{drill="D8 RDS restore"} 1521
