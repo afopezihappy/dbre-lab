@@ -20,7 +20,7 @@ def lines(text):
 
 server = lines(pathlib.Path(sys.argv[1]).read_text())
 target = sys.argv[2] if len(sys.argv) > 2 else "latest"
-with Lab("drift") as lab:
+with Lab(f"drift-{ROOT.name}") as lab:  # two labs can be checked at the same time
     lab.flyway(f"-target={target}", "migrate")
     files = lines(subprocess.run(["docker", "exec", "-i", lab.name, "bash"], input=(ROOT / "pipeline/snapshot.sh").read_text(),
                                  check=True, capture_output=True, text=True).stdout)

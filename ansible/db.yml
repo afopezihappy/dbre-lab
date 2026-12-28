@@ -141,6 +141,10 @@
     - name: Read the settings of the running cluster
       ansible.builtin.command: /usr/local/bin/pctl show-config
       register: dcs
+      # A new cluster writes its settings a few seconds after Patroni starts.
+      until: dcs.rc == 0 and (dcs.stdout | from_yaml or {}).postgresql is defined
+      retries: 60
+      delay: 2
       changed_when: false
       run_once: true
     - name: Do not keep the text of ALTER ROLE, which can hold a password

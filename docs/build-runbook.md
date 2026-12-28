@@ -6,8 +6,8 @@ with the detours left out.
 **One command for Parts 2 to 7:** `scripts/build-all.sh <profile>`. It runs the steps below, writes a log per step to
 `.lab/build-logs` and goes on after an error where it stopped. Part 1 stays by hand. `scripts/teardown.sh <profile>` deletes Parts 2 and 3.
 
-**Status:** each step has run at least once. The whole list has **not** yet run from an empty account in one go.
-That is the test to do before trusting an automation built on it.
+**Status:** `scripts/new-lab.sh` built a second lab from zero on 2026-12-28, in two runs (23 min 41 s and 11 min 5 s), and all
+checks passed. The first run stopped at PostgreSQL; that fault is fixed. One run without a stop has not been done yet.
 
 `<profile>` is your admin CLI profile. Unless a step says otherwise, run it on your **Mac** in the project folder.
 

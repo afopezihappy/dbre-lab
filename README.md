@@ -104,6 +104,19 @@ One step stays yours: click the link in the mail from AWS, or no alert reaches y
 scripts/new-lab.sh [PROFILE] [NAME]
 ```
 
+#### Measured build time
+
+A second lab, built from zero on 2026-12-28 next to the first one:
+
+| Run | Time | Result |
+|---|---|---|
+| 1 | 23 min 41 s | Network, servers, RDS and etcd done. Stopped at PostgreSQL |
+| 2 | 11 min 5 s | Went on from there to the end. All checks passed |
+
+The times leave out the break between the runs and the creation of the account base. RDS alone took 16 min 56 s, in the background.
+
+The first run found a race: the playbook asked Patroni for its settings one second before the new cluster had written them. On a cluster that already runs, that never shows. The playbook now waits for the settings.
+
 ### 3. Use it
 
 | Command | What it does |
@@ -171,5 +184,5 @@ The same idea in Docker on one computer, for free: [docs/local-lab.md](docs/loca
 - The sites, devices and outages are invented. The power curves are real, from the public NREL PVDAQ data set.
 - Readings that arrive more than 80 days late are not repaired automatically.
 - Right after a failover there can be a few seconds without a synchronous replica. A second failure in that moment could lose writes.
-- Each build step has run on AWS, and the checks pass on the running lab. `build-all.sh` as a whole has not yet run from an empty network.
+- The build from zero needed two runs on 2026-12-28 and has not yet gone through in a single run. See [Measured build time](#measured-build-time).
 - The GitHub workflow for migrations has not run yet. The same checks were run from the command line.

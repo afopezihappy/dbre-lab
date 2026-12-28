@@ -24,7 +24,7 @@
       become: false
       register: drift
       changed_when: false
-      failed_when: drift.rc not in [0, 1]
+      failed_when: "'RESULT:' not in drift.stdout"  # a crash also ends with 1, like a real difference
     - name: Result
       ansible.builtin.debug:
         msg: "{{ drift.stdout_lines }}"
