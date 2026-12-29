@@ -56,6 +56,8 @@ jenkins:
                   env:
                     - key: PATH+TOOLS
                       value: /opt/tools/bin
+                    - key: PYTHONWARNINGS # keeps the logs readable
+                      value: "ignore:DSA is deprecated"
                     - key: FILES_BUCKET
                       value: "${FILES_BUCKET}"
                     - key: AWS_DEFAULT_REGION

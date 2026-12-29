@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 show() { # server, title, command
   local text
   text=$(cd ansible && ansible "$1" -b -m shell -a "cd / && { $3 ; } 2>&1 | grep -E '$filter' | grep -vE '$skip' | tail -40; true" 2>&1) || { echo "== $1 $2: no answer"; return 1; }
-  text=$(sed '1d' <<< "$text" | sed -E "$hide" | cut -c1-260)
+  text=$(sed -E '1,/ rc=[0-9]+ >>$/d' <<< "$text" | sed -E "$hide" | cut -c1-260)
   echo "== $1 $2, last $minutes min"
   echo "${text:-   nothing}"
 }
