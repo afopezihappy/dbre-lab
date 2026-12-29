@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 aws=(aws --profile "${1:?usage: update.sh <aws admin profile>}" --region us-east-1)
 id=$(terraform -chdir=infra/jenkins output -raw server_id)
 command=$("${aws[@]}" ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript \
-  --parameters '{"commands":["git -C /opt/dbre-lab pull -q && /opt/dbre-lab/jenkins/server.sh"],"executionTimeout":["900"]}' --query Command.CommandId --output text)
+  --parameters '{"commands":[". /etc/jenkins-lab.env && cd /opt/dbre-lab && git fetch -q origin $REPO_BRANCH && git reset -q --hard FETCH_HEAD && jenkins/server.sh"],"executionTimeout":["900"]}' --query Command.CommandId --output text)
 for _ in $(seq 180); do
   sleep 5
   state=$("${aws[@]}" ssm get-command-invocation --command-id "$command" --instance-id "$id" --query Status --output text 2> /dev/null || true)
