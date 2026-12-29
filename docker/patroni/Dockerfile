@@ -6,7 +6,10 @@ ARG TIMESCALEDB_VERSION=2.32.3~debian12-1616
 ARG PATRONI_VERSION=4.1.6
 ARG PSYCOPG_VERSION=3.3.11
 
-RUN apt-get update \
+# All packages come over HTTPS: the build server may only use port 443. The base image has no root certificates.
+COPY --from=alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN find /etc/apt -name '*.list' -o -name '*.sources' | xargs sed -i 's|http://|https://|' \
+ && apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release \
       python3 python3-venv "pgbackrest=${PGBACKREST_VERSION}" \
  && echo "deb https://packagecloud.io/timescale/timescaledb/debian/ $(lsb_release -cs) main" \
