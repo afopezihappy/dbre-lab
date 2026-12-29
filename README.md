@@ -2,8 +2,8 @@
 
 ![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-336791) ![TimescaleDB 2.32](https://img.shields.io/badge/TimescaleDB-2.32-FDB515) ![Terraform](https://img.shields.io/badge/Terraform-AWS-7B42BC) ![Ansible](https://img.shields.io/badge/Ansible-playbooks-EE0000)
 
-A highly available database platform for solar telemetry on AWS. It is built from code with one command, watched by
-29 tested alerts, and was broken on purpose many times to measure how it recovers.
+A highly available database platform for solar telemetry on AWS. It is built from code, and a build that stops
+continues from the same step. It is watched by 29 tested alerts, and was broken on purpose many times to measure how it recovers.
 
 ![Architecture](guides/architecture.png)
 
