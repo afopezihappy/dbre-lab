@@ -43,9 +43,10 @@ case ${1:-} in
     note backup "$(sed -nE 's/.*restore backup set ([^,]+),.*/\1/p' "$dir/restore.log")"
     note files_seconds $(($(date +%s) - begin))
     inside sh -c 'echo "local all all trust" > /restore/hba && : > /restore/ident'
+    # The backup brings the settings of the live primary. The copy has no replica, so with synchronous_standby_names every write would wait for ever.
     inside pg_ctl -D /restore/data -w -t 900 -s -l /restore/log -o "-c listen_addresses= -c unix_socket_directories=/tmp -c port=5432 \
       -c ssl=off -c hba_file=/restore/hba -c ident_file=/restore/ident -c shared_buffers=512MB -c logging_collector=off -c cluster_name=restore-test \
-      -c max_logical_replication_workers=0 -c timescaledb.max_background_workers=0" start || { inside tail -15 /restore/log; exit 1; }
+      -c max_logical_replication_workers=0 -c synchronous_standby_names= -c timescaledb.max_background_workers=0" start || { inside tail -15 /restore/log; exit 1; }
     for _ in $(seq 600); do
       state=$(ask -c "SELECT pg_get_wal_replay_pause_state()" || true)
       [ "$state" != paused ] || break
