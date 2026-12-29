@@ -90,7 +90,11 @@ preflight() {
   scripts/check-packages.sh
 }
 lab_key() { [ -f .lab/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -C "$(scripts/lab-name.sh)" -f .lab/id_ed25519; }
-lab_image() { docker image inspect dbre-lab/patroni-timescaledb:16 > /dev/null 2>&1 || docker build -q -t dbre-lab/patroni-timescaledb:16 docker/patroni; }
+lab_image() { # loads packages from three sites, so it tries twice
+  docker image inspect dbre-lab/patroni-timescaledb:16 > /dev/null 2>&1 && return 0
+  for _ in 1 2; do docker build --progress plain -t dbre-lab/patroni-timescaledb:16 docker/patroni && return 0; sleep 10; done
+  return 1
+}
 no_drift() { lab_image && expect 1 NO.DRIFT scripts/play.sh drift.yml; }
 answer() { # every server, over SSH inside Session Manager
   local n=0 want
@@ -164,6 +168,8 @@ run_checks() { # all of them at the same time. They do not depend on each other
 
 if [ "$mode" = check ]; then
   preflight > .lab/build-logs/preflight.log 2>&1 && echo "PASS  preflight" || { echo "FAIL  preflight"; tail -3 .lab/build-logs/preflight.log; exit 1; }
+  # First alone: next to ten checks it takes the whole small worker, and connections time out
+  lab_image > .lab/build-logs/image.log 2>&1 && echo "PASS  image" || { echo "FAIL  image"; grep -E 'E: |ERROR' .lab/build-logs/image.log | tail -5; }
   run_checks && say "RESULT: PASS" || { say "RESULT: FAIL"; exit 1; }
   exit 0
 fi
