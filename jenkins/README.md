@@ -60,7 +60,8 @@ About 2.50 USD a day (estimate): one t3.medium and a NAT gateway. A worker adds 
 | `rds-failover` | RDS moves to its standby | Every row reaches the cluster |
 
 - A drill starts only on a healthy lab. A lock keeps two jobs from working on the same lab.
-- It repairs in every case, also after an error. If a worker disappears in the middle, start the scenario `repair`.
+- It repairs in every case, also after an error. If you stop a drill in the middle, Jenkins starts the scenario `repair` as the next job.
+  If a worker disappears, start `repair` yourself.
 - Loss of all three servers is left out on purpose: it erases the data of the cluster. It stays a drill by hand.
 
 ## The restore test
