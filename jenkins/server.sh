@@ -23,6 +23,13 @@ docker build -q -t dbre-jenkins jenkins
 docker rm -f jenkins > /dev/null 2>&1 || true
 docker run -d --name jenkins --restart unless-stopped -p 127.0.0.1:8080:8080 --env-file /etc/jenkins-lab.env \
   -v jenkins-home:/var/jenkins_home -v /opt/jenkins-secrets:/run/lab:ro dbre-jenkins > /dev/null
-for _ in $(seq 100); do curl -sf -o /dev/null http://127.0.0.1:8080/login && { echo "RESULT: Jenkins runs, code $(git rev-parse --short HEAD)"; exit 0; }; sleep 2; done
-docker logs --tail 40 jenkins
-echo "RESULT: Jenkins did not start"; exit 1
+answers() { for _ in $(seq 100); do curl -sf -o /dev/null http://127.0.0.1:8080/login && return; sleep 2; done; docker logs --tail 40 jenkins; echo "RESULT: Jenkins did not start"; exit 1; }
+missing() { # jobs in the code that Jenkins does not show
+  comm -23 <(sed -nE "s/^pipelineJob\('([^']+)'\).*/\1/p" jenkins/jobs.groovy | sort) \
+    <(printf 'user = "admin:%s"\n' "$(cat /opt/jenkins-secrets/admin-password)" | curl -sS -K - 'http://127.0.0.1:8080/api/json?tree=jobs\[name\]' | jq -r '.jobs[].name' | sort)
+}
+answers
+# A new job is written while Jenkins still loads its old list, and is then not shown. The second start shows it.
+[ -z "$(missing)" ] || { docker restart jenkins > /dev/null; sleep 3; answers; }
+[ -z "$(missing)" ] || { echo "RESULT: these jobs are missing: $(missing | xargs)"; exit 1; }
+echo "RESULT: Jenkins runs with all $(grep -c '^pipelineJob' jenkins/jobs.groovy) jobs, code $(git rev-parse --short HEAD)"
