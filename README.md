@@ -174,6 +174,7 @@ A drift check compares the live schema with the files and finds changes that som
 | `pipeline/` | Checks for migrations and drift |
 | `monitoring/` | Alert rules, dashboards, tests that fire each alert |
 | `scripts/` | Build, teardown, drills, demo |
+| `jenkins/`, `infra/jenkins/` | Jenkins in AWS: builds, checks, monthly restore test. [How it works](jenkins/README.md) |
 | `docs/`, `guides/` | Build runbook, alert runbooks, step-by-step guides |
 | `reports/` | Raw output of the test runs |
 
