@@ -2,6 +2,7 @@
 pipeline {
   agent { label 'worker' }
   options {
+    lock("lab-${params.LAB}") // one job at a time on a lab
     disableConcurrentBuilds()
     timeout(time: 1, unit: 'HOURS')
     buildDiscarder(logRotator(numToKeepStr: '60'))

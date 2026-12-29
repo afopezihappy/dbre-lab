@@ -12,6 +12,8 @@ GitHub (code) --> Jenkins server --> worker, a new server for one job --> the la
 | A push to GitHub | GitHub Actions checks the code. It has no access to AWS and creates nothing |
 | You, job `database-lab`, ACTION `check` | All checks on a running lab. Changes nothing |
 | You, job `database-lab`, ACTION `build` | Builds a lab, or goes on where a build stopped |
+| You, job `failure-drill` | Breaks a lab on purpose, measures, repairs and checks it. Eight scenarios, or all of them |
+| You, job `show-logs` | The logs of all servers in one place. Changes nothing |
 | The calendar, job `monthly-restore` | Restores the backup and compares it with the live database |
 
 ## Who may do what
@@ -41,6 +43,25 @@ About 2.50 USD a day (estimate): one t3.medium and a NAT gateway. A worker adds 
 | New settings, plugins or worker tools | `jenkins/update.sh [PROFILE]` |
 | A new lab | add its name to `labs`, `jenkins/create.sh`, then `scripts/new-lab.sh [PROFILE] [NAME] base` and step 5 |
 | Delete Jenkins | `jenkins/delete.sh [PROFILE]`. The labs stay |
+
+## The failure drills
+
+`scripts/drill.sh [PROFILE] [SCENARIO]` does the same without Jenkins.
+
+| Scenario | What breaks | Passes when |
+|---|---|---|
+| `primary-failover` | The primary loses its power | Writes work again within 60 s, no confirmed write is lost |
+| `zone-loss` | The primary and the etcd server of its zone | The same |
+| `etcd-majority-lost` | Two of three etcd servers stop | Clients notice nothing |
+| `dropped-table` | A table is dropped | It is back from S3 with every row |
+| `broken-replication` | A column is added on RDS only | Replication stops with a clear error, and catches up after the repair |
+| `slot-fills-disk` | The subscriber stops while RDS writes 1.5 GB | The slot survives and the subscriber catches up |
+| `too-many-connections` | 200 clients for 100 connections | PgBouncer refuses nobody |
+| `rds-failover` | RDS moves to its standby | Every row reaches the cluster |
+
+- A drill starts only on a healthy lab. A lock keeps two jobs from working on the same lab.
+- It repairs in every case, also after an error. If a worker disappears in the middle, start the scenario `repair`.
+- Loss of all three servers is left out on purpose: it erases the data of the cluster. It stays a drill by hand.
 
 ## The restore test
 

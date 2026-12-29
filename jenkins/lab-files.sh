@@ -37,12 +37,16 @@ case $action in
     profile=$(sed -nE 's/^aws_profile *= *"(.*)"/\1/p' infra/foundations/terraform.tfvars)
     echo "$profile" > .lab/profile
     mkdir -p ~/.aws
-    printf '[profile %s]\nregion = us-east-1\n' "$profile" > ~/.aws/config
+    printf '[profile %s]\nregion = us-east-1\n' "$profile" >> ~/.aws/config
     for stack in bootstrap foundations cluster; do
       terraform -chdir=infra/$stack init -input=false -no-color -backend-config=backend.hcl > "$work/$stack.log" 2>&1 &
       echo "$! $stack" >> "$work/jobs"
     done
     while read -r job stack; do wait "$job" || { cat "$work/$stack.log"; exit 1; }; done < "$work/jobs"
+    # Drills start servers again. Only the deploy role of the lab may do that, and only for servers of that lab.
+    printf '[profile %s-power]\nregion = us-east-1\nrole_arn = %s\ncredential_source = Ec2InstanceMetadata\n' \
+      "$lab" "$(terraform -chdir=infra/bootstrap output -raw deploy_role_arn)" >> ~/.aws/config
+    echo "$lab-power" > .lab/power-profile
     # The inventory names paths of the computer that wrote it.
     [ ! -f .lab/inventory.json ] || scripts/make-inventory.sh "$profile"
     echo "files of $lab are here, build $(cat .lab/build-id 2> /dev/null || echo 'without a number')"
