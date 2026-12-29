@@ -51,7 +51,7 @@
     - name: Migrate
       block:
         - name: Open the tunnel
-          ansible.builtin.shell: "{{ tunnel }} -M -f -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15432:127.0.0.1:5432 ec2-user@{{ ansible_host }} >/dev/null 2>&1"
+          ansible.builtin.shell: "{{ tunnel }} -M -f -N -o ExitOnForwardFailure=yes -L {{ tunnel_address }}:15432:127.0.0.1:5432 ec2-user@{{ ansible_host }} >/dev/null 2>&1"
           delegate_to: localhost
           become: false
           changed_when: false

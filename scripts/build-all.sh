@@ -2,11 +2,12 @@
 # Builds the whole lab with one command, on top of the account base (infra/bootstrap).
 #   build-all.sh <aws profile>          build, or go on after an error
 #   build-all.sh <aws profile> check    only the checks, on a lab that runs
+#   build-all.sh <aws profile> phase <name>    one part of the build, for a pipeline that shows each part (see phases below)
 # Every finished step is written to .lab/build.done, so a second start goes on where the first one stopped.
 # Terraform steps stop by themselves if a plan wants to delete or replace something.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-profile=${1:?usage: build-all.sh <aws profile> [check]}
+profile=${1:?usage: build-all.sh <aws profile> [check | phase <name>]}
 mode=${2:-build}
 # A Mac that falls asleep stops the build in the middle.
 if [ -z "${AWAKE:-}" ] && command -v caffeinate > /dev/null; then AWAKE=1 exec caffeinate -i -s "$0" "$@"; fi
@@ -60,6 +61,9 @@ no_changes() { # stack: the code and AWS must agree
   [ "$changes" = aws_sns_topic_subscription.email ] || return 1
   echo "NOTE: the alert mail was never confirmed"
 }
+access_rules() { # the roles name the network. Jenkins may not change roles, so there new-lab.sh has done this before
+  no_changes bootstrap || apply bootstrap
+}
 preflight() {
   local tool file image quota used name
   for tool in terraform ansible aws session-manager-plugin jq openssl python3 docker; do
@@ -86,7 +90,8 @@ preflight() {
   scripts/check-packages.sh
 }
 lab_key() { [ -f .lab/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -C "$(scripts/lab-name.sh)" -f .lab/id_ed25519; }
-lab_image() { docker image inspect dbre-lab/patroni-timescaledb:16 > /dev/null 2>&1 || docker compose build; }
+lab_image() { docker image inspect dbre-lab/patroni-timescaledb:16 > /dev/null 2>&1 || docker build -q -t dbre-lab/patroni-timescaledb:16 docker/patroni; }
+no_drift() { lab_image && expect 1 NO.DRIFT scripts/play.sh drift.yml; }
 answer() { # every server, over SSH inside Session Manager
   local n=0 want
   want=$(jq '[.all.children[].hosts | keys[]] | length' .lab/inventory.json)
@@ -139,7 +144,7 @@ checks=(
   "permissions-rds|expect 10 PASS scripts/play.sh ops-run.yml -e script=tests/rds-permissions.sh"
   "pooler|expect 3 PASS scripts/play.sh pooler-primary-test.yml"
   "same-rows-on-rds|same_rows"
-  "schema-drift|expect 1 NO.DRIFT scripts/play.sh drift.yml"
+  "schema-drift|no_drift"
   "monitoring|monitoring_up"
 )
 run_checks() { # all of them at the same time. They do not depend on each other
@@ -162,50 +167,87 @@ if [ "$mode" = check ]; then
   run_checks && say "RESULT: PASS" || { say "RESULT: FAIL"; exit 1; }
   exit 0
 fi
-[ "$mode" = build ] || stop "unknown mode $mode"
-
-# ---------- a new build, or the rest of one ----------
-servers=$(terraform -chdir=infra/cluster state list 2> /dev/null | grep -c '^aws_instance' || true)
-if [ ! -f "$done_file" ]; then
+# ---------- the parts of a build, in this order. rds runs next to software ----------
+phase_base() { # by an admin, before Jenkins builds the rest: the network without its NAT gateway, and the access rules
+  apply foundations -var nat_enabled=false > .lab/build-logs/base.log 2>&1 || { tail -15 .lab/build-logs/base.log; stop "network"; }
+  access_rules >> .lab/build-logs/base.log 2>&1 || { tail -15 .lab/build-logs/base.log; stop "access rules"; }
+  say "ok           empty network and access rules"
+}
+phase_prepare() {
+  step 01-preflight preflight
+  step 02-lab-key lab_key
+}
+phase_network() {
+  step 03-network apply foundations
+  step 04-access-rules access_rules
+  step 05-secrets python3 scripts/set-secrets.py "$profile"
+}
+# RDS needs about 17 minutes. The servers come first, and RDS is made while they are set up.
+phase_servers() { step 06-servers apply cluster -var rds_enabled=false -var proxy_enabled=false; }
+phase_rds() { step 06-rds apply cluster; }
+phase_software() {
+  step 07-certificates scripts/make-pki.sh
+  step 08-inventory scripts/make-inventory.sh "$profile"
+  step 09-servers-answer answer
+  step 10-etcd play etcd.yml
+  step 11-postgresql play db.yml
+  step 12-cluster-complete complete
+  step 13-pgbouncer play pgbouncer.yml
+  step 14-backups play backup.yml
+  step 15-schema play schema.yml
+}
+phase_data() {
+  step 16-inventory-with-rds scripts/make-inventory.sh "$profile"
+  step 16-rds play rds.yml
+  step 17-data play simulator.yml -e "run='backfill --days 21'"
+  step 18-data-check expect 1 'RESULT: PASS' scripts/play.sh simulator.yml -e run=verify
+  step 19-first-backup full_backup
+}
+phase_monitoring() {
+  step 20-monitoring play monitoring.yml
+  step 21-local-image lab_image
+}
+phase_proof() {
+  say "checks:"
+  run_checks || stop "the lab is built, but a check failed. After the fix start the same command again."
+  grep -qx FINISHED "$done_file" || echo FINISHED >> "$done_file"
+  say "RESULT: PASS. The lab is built."
+  echo "By hand: click the link in the mail 'AWS Notification'. Without it no alert reaches you."
+}
+new_build() { # a new build, or the rest of one
+  local servers
+  [ ! -f "$done_file" ] || return 0
+  servers=$(terraform -chdir=infra/cluster state list 2> /dev/null | grep -c '^aws_instance' || true)
   [ "$servers" = 0 ] || stop "the lab exists already ($servers servers). Use: build-all.sh $profile check"
   # A new cluster has a new identity. pgBackRest refuses to mix its backups with those of the old one.
   date -u +%Y%m%d-%H%M%S > .lab/build-id
   : > "$done_file"
-elif grep -qx FINISHED "$done_file"; then
-  stop "this build is finished. Use: build-all.sh $profile check"
-fi
-say "lab $(scripts/lab-name.sh), build $(cat .lab/build-id). It creates 8 servers, RDS, a load balancer and a NAT gateway: about \$13 a day (estimate)."
+}
 
-step 01-preflight preflight
-step 02-lab-key lab_key
-step 03-network apply foundations
-step 04-access-rules apply bootstrap # the roles name the new network
-step 05-secrets python3 scripts/set-secrets.py "$profile"
-# RDS needs about 17 minutes. The servers come first, and RDS is made while they are set up.
-step 06-servers apply cluster -var rds_enabled=false -var proxy_enabled=false
-step 06-rds apply cluster &
+if [ "$mode" = phase ]; then # the pipeline decides the order and runs rds next to software
+  phase=${3:?which phase? prepare network servers rds software data monitoring proof}
+  [ "$phase" != prepare ] || { mode=build; new_build; }
+  [ "$phase" != base ] || [ ! -s "$done_file" ] || stop "this lab has more than its base already"
+  [ "$phase" = base ] || [ -f "$done_file" ] || stop "start with: build-all.sh $profile phase prepare"
+  case $phase in
+    base | prepare | network | servers | rds | software | data | monitoring | proof) "phase_$phase" ;;
+    *) stop "unknown phase $phase" ;;
+  esac
+  exit 0
+fi
+[ "$mode" = build ] || stop "unknown mode $mode"
+new_build
+! grep -qx FINISHED "$done_file" || stop "this build is finished. Use: build-all.sh $profile check"
+say "lab $(scripts/lab-name.sh), build $(cat .lab/build-id). It creates 8 servers, RDS, a load balancer and a NAT gateway: about \$13 a day (estimate)."
+phase_prepare
+phase_network
+phase_servers
+phase_rds &
 rds_job=$!
-step 07-certificates scripts/make-pki.sh
-step 08-inventory scripts/make-inventory.sh "$profile"
-step 09-servers-answer answer
-step 10-etcd play etcd.yml
-step 11-postgresql play db.yml
-step 12-cluster-complete complete
-step 13-pgbouncer play pgbouncer.yml
-step 14-backups play backup.yml
-step 15-schema play schema.yml
+phase_software
 say "waiting for RDS"
 wait "$rds_job" || { rds_job=''; stop "RDS could not be created"; }
 rds_job=''
-step 16-inventory-with-rds scripts/make-inventory.sh "$profile"
-step 16-rds play rds.yml
-step 17-data play simulator.yml -e "run='backfill --days 21'"
-step 18-data-check expect 1 'RESULT: PASS' scripts/play.sh simulator.yml -e run=verify
-step 19-first-backup full_backup
-step 20-monitoring play monitoring.yml
-step 21-local-image lab_image
-say "checks:"
-run_checks || stop "the lab is built, but a check failed. After the fix: build-all.sh $profile"
-echo FINISHED >> "$done_file"
-say "RESULT: PASS. The lab is built."
-echo "By hand: click the link in the mail 'AWS Notification'. Without it no alert reaches you."
+phase_data
+phase_monitoring
+phase_proof

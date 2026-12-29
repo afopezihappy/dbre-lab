@@ -1,0 +1,80 @@
+# The whole setup of Jenkins as code. What somebody changes by hand in the web page is gone after the next update.
+jenkins:
+  systemMessage: "Builds, checks and restore tests of the database labs. Every job runs on a new worker that is deleted afterwards."
+  numExecutors: 0
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${readFile:/run/lab/admin-password}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  clouds:
+    - amazonEC2:
+        name: workers
+        region: "${AWS_REGION}"
+        useInstanceProfileForCredentials: true
+        sshKeysCredentialsId: worker-key
+        noDelayProvisioning: true
+        templates:
+          - description: worker
+            ami: "${WORKER_IMAGE}"
+            type: "${WORKER_TYPE}"
+            labelString: worker
+            mode: EXCLUSIVE
+            numExecutors: 1
+            instanceCapStr: "2"
+            maxTotalUses: 1            # one job, then the server is deleted
+            idleTerminationMinutes: "5"
+            launchTimeoutStr: "600"
+            subnetId: "${WORKER_SUBNET}"
+            securityGroups: "${WORKER_GROUP}"
+            iamInstanceProfile: "${WORKER_PROFILE}"
+            associateIPStrategy: PRIVATE_IP
+            connectionStrategy: PRIVATE_IP
+            hostKeyVerificationStrategy: ACCEPT_NEW
+            ebsEncryptRootVolume: ENCRYPTED
+            customDeviceMapping: "/dev/xvda=:30:true:gp3::encrypted"
+            deleteRootOnTermination: true
+            metadataTokensRequired: true
+            metadataHopsLimit: 1
+            remoteAdmin: ec2-user
+            remoteFS: /home/ec2-user/jenkins
+            amiType:
+              unixData:
+                sshPort: "22"
+            initScript: "${readFile:/opt/lab/worker.sh}"
+            tags:
+              - name: Name
+                value: dbre-jenkins-worker
+              - name: Project
+                value: dbre-jenkins
+            nodeProperties:
+              - envVars:
+                  env:
+                    - key: PATH+TOOLS
+                      value: /opt/tools/bin
+                    - key: FILES_BUCKET
+                      value: "${FILES_BUCKET}"
+                    - key: AWS_DEFAULT_REGION
+                      value: "${AWS_REGION}"
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - basicSSHUserPrivateKey:
+              scope: SYSTEM
+              id: worker-key
+              username: ec2-user
+              privateKeySource:
+                directEntry:
+                  privateKey: "${readFile:/run/lab/worker-key}"
+unclassified:
+  location:
+    url: http://localhost:8090/
+  timestamper:
+    allPipelines: true
+jobs:
+  - file: /opt/lab/jobs.groovy

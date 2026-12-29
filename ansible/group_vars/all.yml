@@ -12,6 +12,9 @@ pg_data: /pgdata/16
 pg_wal: /pgwal/16
 stanza: dbre-lab
 archive_command: "pgbackrest --stanza={{ stanza }} archive-push %p"
+# Flyway runs in a container and reaches the database through an SSH tunnel of this computer. Docker on a Mac
+# leads containers to 127.0.0.1. On Linux they can reach only the address of the Docker network.
+tunnel_address: "{{ '172.17.0.1' if lookup('ansible.builtin.pipe', 'uname') == 'Linux' else '127.0.0.1' }}"
 flyway_image: flyway/flyway:11-alpine@sha256:df06535dfd6559ae5f0628c4761013dfa4ea6a30cf6e34294931d8091f55a18f
 # Monitoring. Checksums are from each project's release page.
 node_exporter: { version: "1.13.1", sha256: 5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477 }

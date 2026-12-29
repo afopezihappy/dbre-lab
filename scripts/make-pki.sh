@@ -12,6 +12,7 @@ if [ ! -f "$dir/ca.key" ]; then
     -keyout "$dir/ca.key" -out "$dir/ca.crt" -subj "/CN=dbre-lab CA" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
 fi
+chmod 644 "$dir/ca.crt" # not a secret, and containers read it as another user
 lb=$(echo "$out" | jq -r '.load_balancer.value // empty')
 echo "$out" | jq -r '.servers.value | to_entries[] | "\(.key) \(.value.ip) \(.value.kind)"' |
 while read -r name ip kind; do

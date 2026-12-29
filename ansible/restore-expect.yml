@@ -1,0 +1,72 @@
+# Notes what a restore must bring back: a position in the WAL, and the fingerprint of every table at exactly that
+# position. One replica stops applying changes for these seconds. The primary goes on, and nobody waits.
+#   ansible-playbook restore-expect.yml
+- name: Find a replica and the primary
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Ask each server if it is a replica
+      ansible.builtin.command: sudo -u postgres psql -XAtc "SELECT pg_is_in_recovery()"
+      register: recovery
+      changed_when: false
+    - name: Group the servers by role
+      ansible.builtin.group_by:
+        key: "{{ 'now_primary' if recovery.stdout == 'f' else 'now_replica' }}"
+      changed_when: false
+
+- name: Fingerprint on one replica
+  hosts: now_replica[0]
+  become: true
+  gather_facts: false
+  vars:
+    ask: sudo -u postgres psql -XAtq -v ON_ERROR_STOP=1 -d telemetry
+  tasks:
+    - name: Stand still, read, go on
+      block:
+        - name: Stop applying changes
+          ansible.builtin.command: "{{ ask }} -c 'SELECT pg_wal_replay_pause()'"
+          changed_when: false
+        - name: Wait until it stands still
+          ansible.builtin.command: "{{ ask }} -c 'SELECT pg_get_wal_replay_pause_state()'"
+          register: pause
+          until: pause.stdout == 'paused'
+          retries: 20
+          delay: 1
+          changed_when: false
+        - name: Read the position
+          ansible.builtin.command: "{{ ask }} -c \"SELECT pg_last_wal_replay_lsn() || '|' || now()\""
+          register: position
+          changed_when: false
+        - name: Read every table
+          ansible.builtin.command:
+            cmd: "{{ ask }}"
+            stdin: "{{ lookup('ansible.builtin.file', '../sql/fingerprint.sql') }}"
+          register: tables
+          changed_when: false
+      always:
+        - name: Go on applying changes
+          ansible.builtin.command: "{{ ask }} -c 'SELECT pg_wal_replay_resume()'"
+          changed_when: false
+    - name: Keep the result on this computer
+      ansible.builtin.copy:
+        content: "{{ item.text }}\n"
+        dest: "{{ playbook_dir }}/../.lab/restore/{{ item.file }}"
+        mode: "0600"
+      loop:
+        - { file: position, text: "{{ position.stdout }}" }
+        - { file: expected, text: "{{ tables.stdout_lines | sort | join('\n') }}" }
+      loop_control:
+        label: "{{ item.file }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+- name: Make sure the WAL up to that position is in S3
+  hosts: now_primary
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Close the current WAL file and wait until it has arrived
+      ansible.builtin.command: sudo -u postgres pgbackrest --stanza={{ stanza }} check
+      changed_when: false

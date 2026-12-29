@@ -113,6 +113,16 @@ data "aws_iam_policy_document" "trust" {
     actions = ["sts:AssumeRole"]
     principals {
       type        = "AWS"
+      identifiers = concat(["${local.account}:user/${var.admin_user}"], var.automation_role_arns)
+    }
+  }
+}
+
+data "aws_iam_policy_document" "trust_reader" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "AWS"
       identifiers = ["${local.account}:user/${var.admin_user}"]
     }
   }
@@ -251,7 +261,7 @@ resource "aws_iam_role_policy" "deploy" {
 resource "aws_iam_role" "readonly" {
   name                 = "${local.project}-readonly"
   description          = "Reviewers of ${local.project}. Metadata only, no secrets and no data."
-  assume_role_policy   = data.aws_iam_policy_document.trust.json
+  assume_role_policy   = data.aws_iam_policy_document.trust_reader.json
   max_session_duration = 3600
 }
 

@@ -19,6 +19,11 @@ variable "admin_user" {
   type        = string
   description = "IAM user allowed to assume the lab roles."
 }
+variable "automation_role_arns" {
+  type        = list(string)
+  description = "Roles that may also use the deploy role: the workers of Jenkins (output worker_role_arn of infra/jenkins)."
+  default     = []
+}
 variable "account_id" {
   type        = string
   description = "Pinned account. Terraform stops if the profile belongs to another one."

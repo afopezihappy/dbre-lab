@@ -1,0 +1,4 @@
+aws_profile = "[PROFILE]"
+account_id  = "[ACCOUNT ID]"
+labs        = ["dbre-lab"]
+repo_url    = "https://github.com/[OWNER]/dbre-lab.git"

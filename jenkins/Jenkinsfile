@@ -1,0 +1,48 @@
+// Checks or builds a lab. Every stage calls the same scripts that also work without Jenkins.
+// The form with ACTION and LAB is in jobs.groovy.
+// A build that stopped goes on from the failed step: start it again with the same LAB.
+def phase(String name) {
+  withEnv(["PHASE=${name}"]) { sh 'scripts/build-all.sh "$(cat .lab/profile)" phase "$PHASE"' }
+}
+
+pipeline {
+  agent { label 'worker' }
+  options {
+    disableConcurrentBuilds()
+    timeout(time: 2, unit: 'HOURS')
+    buildDiscarder(logRotator(numToKeepStr: '50'))
+  }
+  stages {
+    stage('Lab files') {
+      steps {
+        script { currentBuild.displayName = "#${env.BUILD_NUMBER} ${params.ACTION} ${params.LAB}" }
+        sh 'jenkins/lab-files.sh pull "$LAB"'
+      }
+    }
+    stage('Check only') {
+      when { expression { params.ACTION == 'check' } }
+      steps { sh 'scripts/build-all.sh "$(cat .lab/profile)" check' }
+    }
+    stage('Build') {
+      when { expression { params.ACTION == 'build' } }
+      stages {
+        stage('Preflight') { steps { script { phase('prepare') } } }
+        stage('Network') { steps { script { phase('network') } } }
+        stage('Servers') { steps { script { phase('servers') } } }
+        stage('Databases') {
+          parallel {
+            stage('RDS') { steps { script { phase('rds') } } }
+            stage('Cluster software') { steps { script { phase('software') } } }
+          }
+        }
+        stage('Data') { steps { script { phase('data') } } }
+        stage('Monitoring') { steps { script { phase('monitoring') } } }
+        stage('Proof') { steps { script { phase('proof') } } }
+      }
+    }
+  }
+  post {
+    always { sh 'jenkins/lab-files.sh push "$LAB" "$ACTION-$BUILD_NUMBER"' }
+    failure { sh 'jenkins/tell.sh "$LAB" "Jenkins: $JOB_NAME $BUILD_NUMBER failed" || true' }
+  }
+}
