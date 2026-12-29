@@ -1,0 +1,40 @@
+# Checks the code on every push. It creates nothing on AWS and has no access to it: servers are built by Jenkins.
+name: checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "1.17.3" }
+      - name: Unit tests
+        run: |
+          pip install -q -r drills/requirements.txt
+          cp .env.example .env
+          python -m pytest -q tests
+      - name: Shell scripts
+        run: git ls-files '*.sh' | xargs shellcheck --severity=error
+      - name: Terraform
+        run: |
+          terraform fmt -check -recursive infra
+          for stack in infra/*/; do
+            terraform -chdir="$stack" init -backend=false -input=false > /dev/null
+            terraform -chdir="$stack" validate -no-color
+          done
+      - name: Ansible
+        run: |
+          pip install -q ansible==14.0.0 ansible-core==2.21.0
+          cd ansible
+          echo '{"all":{"children":{"db":{"hosts":{"pg1":{}}},"etcd":{"hosts":{"etcd1":{}}},"ops":{"hosts":{"ops1":{}}},"mon":{"hosts":{"mon1":{}}}}}}' > /tmp/inventory.json
+          ls *.yml | grep -v '^tasks-' | xargs ansible-playbook -i /tmp/inventory.json --syntax-check -e client=pg1 -e victims=pg1
+      - name: No secrets in the code
+        run: docker run --rm -v "$PWD:/code:ro" ghcr.io/gitleaks/gitleaks:v8.30.0 git /code --no-banner --redact

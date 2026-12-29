@@ -1,4 +1,4 @@
-"""Gives the two Jenkins secrets their first value. Never prints a value.
+"""Gives the two Jenkins secrets their value. Never prints one, and never replaces the admin password.
 
 Usage: python3 jenkins/set-secrets.py <aws profile> <private key file of the workers>
 """
@@ -14,10 +14,14 @@ values = {"admin-password": secrets.token_urlsafe(24), "worker-key": pathlib.Pat
 for name, value in values.items():
     for attempt in range(60):  # Terraform is making the secrets at the same moment
         try:
+            known = client.describe_secret(SecretId=f"dbre-jenkins/{name}").get("VersionIdsToStages", {})
+            if name == "admin-password" and any("AWSCURRENT" in stages for stages in known.values()):
+                print("already set", name)
+                break
             client.put_secret_value(SecretId=f"dbre-jenkins/{name}", SecretString=value)
+            print("value stored", name)
             break
         except client.exceptions.ResourceNotFoundException:
             time.sleep(5)
     else:
         sys.exit(f"the secret {name} does not exist")
-    print("value stored", name)
