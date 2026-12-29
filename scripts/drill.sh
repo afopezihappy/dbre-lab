@@ -85,7 +85,9 @@ case $scenario in
     break_() { scripts/play.sh drill-d7.yml -e "aws_profile=$power"; }
     measure_() { check "same rows on RDS and on the cluster" 1 "$(grep -c '| PASS' "$1")"; }
     repair_() { :; }
-    validate_() { "$survive/07-slot-fills-the-disk/validate.sh"; }
+    validate_() { "$survive/07-slot-fills-the-disk/validate.sh" | sed '/^RESULT/d' || failed=1
+      check "RDS is seen by the monitoring" 1 "$(on mon1 "curl -s '127.0.0.1:9090/api/v1/query?query=up%7Binstance%3D%22rds%22%7D'" | grep -oE '"[01]"\]' | tr -dc 01)"
+      [ $failed = 0 ]; }
     clean_() { scripts/play.sh drill-clean.yml > /dev/null; } ;;
   repair)
     repair_power 2>&1 | tee -a "$report"; start_etcd; scripts/play.sh subscription.yml -e do=enable > /dev/null

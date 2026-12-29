@@ -121,6 +121,19 @@
   become: true
   gather_facts: false
   tasks:
+    # After a failover of RDS, programs here kept talking to the address of the lost server for 12 minutes,
+    # because Linux repeats unanswered packets for about 15 minutes. With 6 repeats it gives up after about 25 seconds.
+    - name: Give up on dead connections early
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-dead-connections.conf
+        content: "net.ipv4.tcp_retries2 = 6\n"
+        mode: "0644"
+      register: dead_connections
+      tags: dead-connections
+    - name: Use it now
+      ansible.builtin.command: sysctl -p /etc/sysctl.d/90-dead-connections.conf
+      changed_when: dead_connections.changed
+      tags: dead-connections
     - name: Keep them in /run, which is memory and never disk
       ansible.builtin.copy:
         dest: /run/lab-feed.env
