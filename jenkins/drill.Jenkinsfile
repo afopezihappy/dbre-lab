@@ -32,6 +32,8 @@ pipeline {
   }
   post {
     always {
+      // After an error, or when somebody stopped the job in the middle: the lab must not stay broken.
+      sh 'if [ -e .lab/drill-open ]; then scripts/drill.sh "$(cat .lab/profile)" repair; cat .lab/drill-report.txt >> drill-report.txt; fi'
       sh 'touch drill-report.txt'
       archiveArtifacts artifacts: 'drill-report.txt', allowEmptyArchive: true
       sh 'aws s3 cp --only-show-errors drill-report.txt "s3://$FILES_BUCKET/logs/$LAB/drill-$BUILD_NUMBER/drill-report.txt"'

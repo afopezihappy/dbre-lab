@@ -88,10 +88,11 @@ case $scenario in
     validate_() { "$survive/07-slot-fills-the-disk/validate.sh"; }
     clean_() { scripts/play.sh drill-clean.yml > /dev/null; } ;;
   repair)
-    repair_power; start_etcd; scripts/play.sh subscription.yml -e do=enable > /dev/null
-    sleep 10; healthy_cluster 2>&1 | tee -a "$report"; "$survive/07-slot-fills-the-disk/validate.sh" 2>&1 | tee -a "$report"
+    repair_power 2>&1 | tee -a "$report"; start_etcd; scripts/play.sh subscription.yml -e do=enable > /dev/null
+    for _ in 1 2 3 4 5 6 7 8 9; do (ready_to_break) > /dev/null 2>&1 && break; sleep 10; repair_power 2>&1 | tee -a "$report"; done # AWS shows a lost server late
+    healthy_cluster 2>&1 | tee -a "$report"; "$survive/07-slot-fills-the-disk/validate.sh" 2>&1 | tee -a "$report"
     grep -q '^FAIL' "$report" && { say "RESULT: FAIL, the lab still needs a person"; exit 1; }
-    say "RESULT: PASS, the lab is healthy"; exit 0 ;;
+    rm -f .lab/drill-open; say "RESULT: PASS, the lab is healthy"; exit 0 ;;
   *) echo "scenarios: primary-failover zone-loss etcd-majority-lost dropped-table broken-replication slot-fills-disk too-many-connections rds-failover repair"; exit 2 ;;
 esac
 
@@ -109,6 +110,7 @@ export failed=0
 say "--- break it"
 out=$(mktemp)
 broken=yes
+touch .lab/drill-open # Jenkins looks for it, and starts the repair if the drill could not end
 break_ 2>&1 | tee "$out" | tee -a "$report"
 [ "${PIPESTATUS[0]}" = 0 ] || { say "FAIL  the drill itself reported an error"; bad=1; }
 say "--- measured"
@@ -125,6 +127,7 @@ for try in 1 2 3 4 5 6; do # a server needs some seconds to come back
 done
 broken=''
 sed '/^RESULT/d' "$out.v" | tee -a "$report"
+grep -q '^FAIL' "$out.v" || rm -f .lab/drill-open
 if grep -q '^FAIL' "$out.v" || ! grep -q '^PASS' "$out.v"; then bad=1; else say "healthy again after $((SECONDS - start)) s, try $try"; fi
 if declare -F clean_ > /dev/null; then clean_ > /dev/null 2>&1 || { say "FAIL  could not remove what the drill made"; bad=1; }; fi
 rm -f "$out" "$out.m" "$out.v"
