@@ -7,7 +7,8 @@ with the detours left out.
 `.lab/build-logs` and goes on after an error where it stopped. Part 1 stays by hand. `scripts/teardown.sh <profile>` deletes Parts 2 and 3.
 
 **Status:** `scripts/new-lab.sh` built a second lab from zero on 2026-12-28, in two runs (23 min 41 s and 11 min 5 s), and all
-checks passed. The first run stopped at PostgreSQL; that fault is fixed. One run without a stop has not been done yet.
+checks passed. The first run stopped at PostgreSQL; that fault is fixed. On 2026-12-30 UTC a build
+went through in a single run, in 33 min 22 s with the account base, and all checks passed.
 
 `<profile>` is your admin CLI profile. Unless a step says otherwise, run it on your **Mac** in the project folder.
 

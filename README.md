@@ -106,14 +106,17 @@ scripts/new-lab.sh [PROFILE] [NAME]
 
 #### Measured build time
 
-A second lab, built from zero on 2026-12-28 next to the first one:
+**In a single run: 33 min 22 s**, on 2026-12-30 UTC, from an empty folder to the last check, account base included. All checks passed.
+RDS took 15 min 22 s of it, in the background.
+
+The build before that, on 2026-12-28, needed two runs:
 
 | Run | Time | Result |
 |---|---|---|
 | 1 | 23 min 41 s | Network, servers, RDS and etcd done. Stopped at PostgreSQL |
 | 2 | 11 min 5 s | Went on from there to the end. All checks passed |
 
-The times leave out the break between the runs and the creation of the account base. RDS alone took 16 min 56 s, in the background.
+The times of these two runs leave out the break between the runs and the creation of the account base. RDS alone took 16 min 56 s, in the background.
 
 The first run found a race: the playbook asked Patroni for its settings one second before the new cluster had written them. On a cluster that already runs, that never shows. The playbook now waits for the settings.
 
@@ -185,5 +188,5 @@ The same idea in Docker on one computer, for free: [docs/local-lab.md](docs/loca
 - The sites, devices and outages are invented. The power curves are real, from the public NREL PVDAQ data set.
 - Readings that arrive more than 80 days late are not repaired automatically.
 - Right after a failover there can be a few seconds without a synchronous replica. A second failure in that moment could lose writes.
-- The build from zero needed two runs on 2026-12-28 and has not yet gone through in a single run. See [Measured build time](#measured-build-time).
+- The build from zero has gone through in a single run once. See [Measured build time](#measured-build-time).
 - The GitHub workflow for migrations has not run yet. The same checks were run from the command line.
